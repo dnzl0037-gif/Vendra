@@ -5,8 +5,16 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.auth.OAuthCallbackResult
+import com.example.auth.AuthCallbackResult
+import com.example.auth.AuthFlowType
+import com.example.auth.AuthProviderType
+import com.example.auth.AuthValidation
+import com.example.auth.EmailNotVerifiedException
+import com.example.auth.PendingDraftCodec
+import com.example.auth.PendingWorkspaceDraft
+import com.example.auth.SignUpOutcome
 import com.example.auth.SupabaseOAuthClient
+import com.example.auth.SupabaseSession
 import com.example.backup.EncryptedBackupManager
 import com.example.core.DateFormatter
 import com.example.core.newId
@@ -18,9 +26,22 @@ import com.example.export.DocumentExporter
 import com.example.security.SecureSessionStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+sealed class AuthUiRoute {
+    data object SignIn : AuthUiRoute()
+    data object SignUp : AuthUiRoute()
+    data class VerificationPending(val email: String) : AuthUiRoute()
+    data class VerificationSuccess(val email: String) : AuthUiRoute()
+    data class ForgotPassword(val prefillEmail: String = "") : AuthUiRoute()
+    data class PasswordResetSent(val email: String) : AuthUiRoute()
+    data class ResetPassword(val email: String) : AuthUiRoute()
+    data object PasswordResetSuccess : AuthUiRoute()
+}
 
 enum class MainTab(val label: String) {
     HOME("Home"),
@@ -84,6 +105,9 @@ data class VendraUiState(
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val isBusy: Boolean = false,
+    val authRoute: AuthUiRoute = AuthUiRoute.SignIn,
+    val resendCooldownSeconds: Int = 0,
+    val isEmailVerified: Boolean = false,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -100,22 +124,48 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
 
     private val activeAccountId = MutableStateFlow<String?>(null)
     private val activeWorkspaceId = MutableStateFlow<String?>(null)
+    private var cooldownJob: Job? = null
+    private var pendingVerifiedTransition: Pair<AccountEntity, List<WorkspaceEntity>>? = null
 
     init {
+        startCooldownTickerIfNeeded()
         viewModelScope.launch {
             val hasAny = repo.hasAnyAccount()
             val savedAccId = sessionStore.activeAccountId
             val savedWsId = sessionStore.activeWorkspaceId
-            val account = savedAccId?.let { repo.getAccountById(it) }
+            val savedProvider = AuthProviderType.fromWire(sessionStore.authProvider)
+            val savedPendingEmail = sessionStore.pendingVerificationEmail
+            val savedRecoveryToken = sessionStore.pendingRecoveryAccessToken
+
+            val rawAccount = savedAccId?.let { repo.getAccountById(it) }
+            // Strictly block returning into authenticated workspace if email account is unverified.
+            val isBlockedUnverified = savedProvider == AuthProviderType.EMAIL && !sessionStore.isEmailVerified
+            val account = if (isBlockedUnverified) null else rawAccount
             val workspace = if (account != null && savedWsId != null) {
                 repo.getWorkspaceById(savedWsId)?.takeIf { it.accountId == account.id }
             } else null
 
-            val sessionLabel = when {
-                account == null -> "Signed out"
-                sessionStore.hasSupabaseSession() -> "Google OAuth (Supabase) — cached locally"
-                else -> "Local Account Vault (offline)"
+            val initialAuthRoute = when {
+                !savedRecoveryToken.isNullOrBlank() ->
+                    AuthUiRoute.ResetPassword(sessionStore.supabaseUserEmail.orEmpty())
+                account == null && !savedPendingEmail.isNullOrBlank() ->
+                    AuthUiRoute.VerificationPending(savedPendingEmail)
+                isBlockedUnverified && rawAccount != null ->
+                    AuthUiRoute.VerificationPending(rawAccount.email)
+                !hasAny -> AuthUiRoute.SignUp
+                else -> AuthUiRoute.SignIn
             }
+
+            val sessionLabel = when {
+                account == null && !savedPendingEmail.isNullOrBlank() -> "Email verification pending"
+                account == null -> "Signed out"
+                savedProvider == AuthProviderType.GOOGLE -> "Google OAuth (Supabase) — cached locally"
+                savedProvider == AuthProviderType.EMAIL && sessionStore.isEmailVerified -> "Email verified (Supabase)"
+                savedProvider == AuthProviderType.LOCAL_DEMO -> "Local Sample Workspace (synthetic demo)"
+                sessionStore.hasSupabaseSession() -> "Supabase Auth — cached locally"
+                else -> "Local Account Vault"
+            }
+
             _ui.update {
                 it.copy(
                     isBooting = false,
@@ -123,6 +173,8 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                     activeAccount = account,
                     authSessionLabel = sessionLabel,
                     activeWorkspace = workspace,
+                    authRoute = initialAuthRoute,
+                    isEmailVerified = sessionStore.isEmailVerified,
                 )
             }
             activeAccountId.value = account?.id
@@ -136,18 +188,34 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                 if (sessionStore.supabaseExpiresAtEpochSec < nowSec + 300L) {
                     supabaseOAuth.refreshSession(refreshToken)
                         .onSuccess { fresh ->
-                            sessionStore.supabaseAccessToken = fresh.accessToken
-                            sessionStore.supabaseRefreshToken = fresh.refreshToken
-                            sessionStore.supabaseExpiresAtEpochSec = fresh.expiresAtEpochSec
-                            sessionStore.supabaseUserId = fresh.userId
-                            sessionStore.supabaseUserEmail = fresh.email
-                            _ui.update { it.copy(authSessionLabel = "Google OAuth (Supabase) — verified") }
+                            if (savedProvider == AuthProviderType.EMAIL && !fresh.emailVerified) {
+                                // Account is no longer confirmed on server; lock authenticated features.
+                                lockUnverifiedAccount(fresh.email)
+                                return@onSuccess
+                            }
+                            persistVerifiedSession(fresh, savedProvider ?: AuthProviderType.GOOGLE)
+                            val label = if (savedProvider == AuthProviderType.EMAIL) {
+                                "Email verified (Supabase) — active session"
+                            } else {
+                                "Google OAuth (Supabase) — verified"
+                            }
+                            _ui.update { it.copy(authSessionLabel = label, isEmailVerified = fresh.emailVerified) }
                         }
                         .onFailure {
-                            _ui.update { it.copy(authSessionLabel = "Google OAuth — offline / re-auth needed online") }
+                            val label = if (savedProvider == AuthProviderType.EMAIL) {
+                                "Email verified — offline / re-auth needed online"
+                            } else {
+                                "Google OAuth — offline / re-auth needed online"
+                            }
+                            _ui.update { it.copy(authSessionLabel = label) }
                         }
                 } else {
-                    _ui.update { it.copy(authSessionLabel = "Google OAuth (Supabase) — active session") }
+                    val label = if (savedProvider == AuthProviderType.EMAIL) {
+                        "Email verified (Supabase) — active session"
+                    } else {
+                        "Google OAuth (Supabase) — active session"
+                    }
+                    _ui.update { it.copy(authSessionLabel = label) }
                 }
             }
         }
@@ -297,70 +365,328 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         _ui.update { it.copy(showRecordSaleSheet = open) }
     }
 
-    // --- Authentication ---
+    // --- Authentication & Verification ---
+    fun navigateAuthRoute(route: AuthUiRoute) {
+        if (route is AuthUiRoute.SignIn || route is AuthUiRoute.SignUp) {
+            if (_ui.value.authRoute is AuthUiRoute.ResetPassword) {
+                sessionStore.clearPendingRecovery()
+            }
+        }
+        _ui.update { it.copy(authRoute = route, errorMessage = null, statusMessage = null) }
+    }
+
     fun registerAccount(
         displayName: String,
         email: String,
         phone: String,
         password: String,
+        confirmPassword: String,
         workspaceName: String,
         businessType: String,
         baseCurrency: String,
         seedSampleData: Boolean,
     ) {
+        val validationError = AuthValidation.validateRegistration(
+            displayName = displayName,
+            email = email,
+            password = password,
+            confirmPassword = confirmPassword,
+            workspaceName = workspaceName,
+        )
+        if (validationError != null) {
+            _ui.update { it.copy(errorMessage = validationError, statusMessage = null) }
+            return
+        }
+        if (!supabaseOAuth.isConfigured()) {
+            _ui.update {
+                it.copy(
+                    errorMessage = "Add your public SUPABASE_ANON_KEY in Secrets to enable email registration & verification."
+                )
+            }
+            return
+        }
+
+        val cleanEmail = AuthValidation.normalizeEmail(email)
+        val draft = PendingWorkspaceDraft(
+            displayName = displayName.trim(),
+            email = cleanEmail,
+            phone = phone.trim(),
+            workspaceName = workspaceName.trim(),
+            businessType = businessType.ifBlank { "Retail Shop" },
+            baseCurrency = baseCurrency,
+            seedSampleData = seedSampleData,
+        )
+        val pkce = supabaseOAuth.createPkcePair()
+        sessionStore.pendingPkceVerifier = pkce.codeVerifier
+        sessionStore.pendingOAuthState = pkce.state
+        sessionStore.pendingAuthFlow = AuthFlowType.EMAIL_VERIFY.wireValue
+        sessionStore.pendingVerificationEmail = cleanEmail
+        sessionStore.pendingWorkspaceDraftJson = PendingDraftCodec.encode(draft)
+
         viewModelScope.launch {
-            _ui.update { it.copy(isBusy = true, errorMessage = null) }
-            val result = repo.registerAccount(
-                displayName, email, phone, password, workspaceName, businessType, baseCurrency, seedSampleData
-            )
-            result.fold(
-                onSuccess = { (acc, ws) ->
-                    sessionStore.activeAccountId = acc.id
-                    sessionStore.activeWorkspaceId = ws.id
-                    activeAccountId.value = acc.id
-                    activeWorkspaceId.value = ws.id
-                    _ui.update {
-                        it.copy(
-                            isBusy = false,
-                            hasExistingAccount = true,
-                            activeAccount = acc,
-                            activeWorkspace = ws,
-                            currentTab = MainTab.HOME,
-                            statusMessage = "Local account and workspace ready."
-                        )
+            _ui.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            supabaseOAuth.signUpWithEmail(
+                email = cleanEmail,
+                password = password,
+                displayName = displayName,
+                phone = phone,
+                codeChallenge = pkce.codeChallenge,
+            ).fold(
+                onSuccess = { outcome ->
+                    when (outcome) {
+                        is SignUpOutcome.VerificationRequired -> {
+                            startResendCooldown()
+                            _ui.update {
+                                it.copy(
+                                    isBusy = false,
+                                    activeAccount = null,
+                                    activeWorkspace = null,
+                                    isEmailVerified = false,
+                                    authSessionLabel = "Email verification pending",
+                                    authRoute = AuthUiRoute.VerificationPending(outcome.email),
+                                    statusMessage = outcome.message,
+                                )
+                            }
+                        }
+                        is SignUpOutcome.VerifiedSession -> {
+                            // Only reached if Supabase explicitly returned email_confirmed_at / confirmed_at.
+                            sessionStore.clearPendingOAuth()
+                            completeVerifiedEmailLogin(outcome.session, draft, showSuccessScreen = true)
+                        }
                     }
                 },
                 onFailure = { e ->
-                    _ui.update { it.copy(isBusy = false, errorMessage = e.message ?: "Unable to create account.") }
+                    sessionStore.clearPendingOAuth()
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = e.message ?: "Unable to create account.",
+                        )
+                    }
                 }
             )
         }
     }
 
     fun signIn(email: String, password: String) {
+        val cleanEmail = AuthValidation.normalizeEmail(email)
+        if (!AuthValidation.isValidEmail(cleanEmail)) {
+            _ui.update { it.copy(errorMessage = "Please enter a valid email address.", statusMessage = null) }
+            return
+        }
+        if (password.isEmpty()) {
+            _ui.update { it.copy(errorMessage = "Please enter your password.", statusMessage = null) }
+            return
+        }
+        if (!supabaseOAuth.isConfigured()) {
+            _ui.update {
+                it.copy(
+                    errorMessage = "Add your public SUPABASE_ANON_KEY in Secrets to enable email sign-in."
+                )
+            }
+            return
+        }
+
         viewModelScope.launch {
-            _ui.update { it.copy(isBusy = true, errorMessage = null) }
-            val result = repo.signIn(email, password)
-            result.fold(
-                onSuccess = { (acc, workspaces) ->
-                    val ws = workspaces.firstOrNull()
-                    sessionStore.activeAccountId = acc.id
-                    sessionStore.activeWorkspaceId = ws?.id
-                    activeAccountId.value = acc.id
-                    activeWorkspaceId.value = ws?.id
+            _ui.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            supabaseOAuth.signInWithEmail(cleanEmail, password).fold(
+                onSuccess = { session ->
+                    if (!session.emailVerified) {
+                        lockUnverifiedAccount(session.email)
+                        return@fold
+                    }
+                    sessionStore.clearPendingVerification()
+                    completeVerifiedEmailLogin(session, draft = null, showSuccessScreen = false)
+                },
+                onFailure = { e ->
+                    if (e is EmailNotVerifiedException) {
+                        sessionStore.pendingVerificationEmail = e.email
+                        sessionStore.isEmailVerified = false
+                        _ui.update {
+                            it.copy(
+                                isBusy = false,
+                                activeAccount = null,
+                                activeWorkspace = null,
+                                isEmailVerified = false,
+                                authSessionLabel = "Email verification pending",
+                                authRoute = AuthUiRoute.VerificationPending(e.email),
+                                errorMessage = e.message,
+                            )
+                        }
+                    } else {
+                        _ui.update { it.copy(isBusy = false, errorMessage = e.message ?: "Sign-in failed.") }
+                    }
+                }
+            )
+        }
+    }
+
+    fun resendVerificationEmail(email: String) {
+        val cleanEmail = AuthValidation.normalizeEmail(email)
+        if (!AuthValidation.isValidEmail(cleanEmail)) {
+            _ui.update { it.copy(errorMessage = "Invalid email address.") }
+            return
+        }
+        val remaining = AuthValidation.remainingCooldownSeconds(
+            sessionStore.resendCooldownUntilMs,
+            System.currentTimeMillis()
+        )
+        if (remaining > 0L) {
+            _ui.update {
+                it.copy(
+                    resendCooldownSeconds = remaining.toInt(),
+                    errorMessage = "Please wait ${remaining}s before requesting another verification email."
+                )
+            }
+            startCooldownTickerIfNeeded()
+            return
+        }
+        if (!supabaseOAuth.isConfigured()) {
+            _ui.update { it.copy(errorMessage = "Add your public SUPABASE_ANON_KEY in Secrets first.") }
+            return
+        }
+
+        val pkce = supabaseOAuth.createPkcePair()
+        sessionStore.pendingPkceVerifier = pkce.codeVerifier
+        sessionStore.pendingOAuthState = pkce.state
+        sessionStore.pendingAuthFlow = AuthFlowType.EMAIL_VERIFY.wireValue
+        sessionStore.pendingVerificationEmail = cleanEmail
+
+        viewModelScope.launch {
+            _ui.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            supabaseOAuth.resendVerificationEmail(cleanEmail).fold(
+                onSuccess = {
+                    startResendCooldown()
                     _ui.update {
                         it.copy(
                             isBusy = false,
-                            activeAccount = acc,
-                            workspaces = workspaces,
-                            activeWorkspace = ws,
-                            currentTab = MainTab.HOME,
+                            statusMessage = "A fresh verification link was sent to $cleanEmail.",
                         )
                     }
                 },
                 onFailure = { e ->
-                    _ui.update { it.copy(isBusy = false, errorMessage = e.message ?: "Sign-in failed.") }
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = e.message ?: "Could not resend verification email.",
+                        )
+                    }
                 }
+            )
+        }
+    }
+
+    fun requestPasswordReset(email: String) {
+        val cleanEmail = AuthValidation.normalizeEmail(email)
+        if (!AuthValidation.isValidEmail(cleanEmail)) {
+            _ui.update { it.copy(errorMessage = "Please enter a valid email address.", statusMessage = null) }
+            return
+        }
+        if (!supabaseOAuth.isConfigured()) {
+            _ui.update {
+                it.copy(errorMessage = "Add your public SUPABASE_ANON_KEY in Secrets to reset your password.")
+            }
+            return
+        }
+
+        val pkce = supabaseOAuth.createPkcePair()
+        sessionStore.pendingPkceVerifier = pkce.codeVerifier
+        sessionStore.pendingOAuthState = pkce.state
+        sessionStore.pendingAuthFlow = AuthFlowType.PASSWORD_RECOVERY.wireValue
+
+        viewModelScope.launch {
+            _ui.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            supabaseOAuth.sendPasswordResetEmail(cleanEmail, pkce.codeChallenge).fold(
+                onSuccess = {
+                    startResendCooldown()
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            authRoute = AuthUiRoute.PasswordResetSent(cleanEmail),
+                            statusMessage = "If an account exists for $cleanEmail, a reset link has been sent.",
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    sessionStore.clearPendingOAuth()
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = e.message ?: "Could not send password reset email.",
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun submitNewPassword(newPassword: String, confirmPassword: String) {
+        val err = AuthValidation.validatePassword(newPassword)
+            ?: if (newPassword != confirmPassword) "Passwords do not match." else null
+        if (err != null) {
+            _ui.update { it.copy(errorMessage = err, statusMessage = null) }
+            return
+        }
+        val recoveryToken = sessionStore.pendingRecoveryAccessToken
+        if (recoveryToken.isNullOrBlank()) {
+            _ui.update {
+                it.copy(
+                    errorMessage = "Your reset session expired. Please request a new password reset link.",
+                    authRoute = AuthUiRoute.ForgotPassword(),
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _ui.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            supabaseOAuth.updatePassword(recoveryToken, newPassword).fold(
+                onSuccess = {
+                    sessionStore.clearPendingRecovery()
+                    supabaseOAuth.revokeSession(recoveryToken)
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            authRoute = AuthUiRoute.PasswordResetSuccess,
+                            statusMessage = "Password updated. You can now sign in with your new password.",
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = e.message ?: "Could not update password. Request a new reset link.",
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun continueAfterEmailVerification() {
+        val ready = pendingVerifiedTransition
+        pendingVerifiedTransition = null
+        if (ready == null) {
+            _ui.update { it.copy(authRoute = AuthUiRoute.SignIn) }
+            return
+        }
+        val (acc, workspaces) = ready
+        val ws = workspaces.firstOrNull()
+        sessionStore.activeAccountId = acc.id
+        sessionStore.activeWorkspaceId = ws?.id
+        activeAccountId.value = acc.id
+        activeWorkspaceId.value = ws?.id
+        _ui.update {
+            it.copy(
+                hasExistingAccount = true,
+                activeAccount = acc,
+                workspaces = workspaces,
+                activeWorkspace = ws,
+                isEmailVerified = true,
+                authSessionLabel = "Email verified (Supabase) — active session",
+                currentTab = MainTab.HOME,
+                statusMessage = "Welcome to VENDRA, ${acc.displayName}.",
             )
         }
     }
@@ -372,6 +698,8 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                 onSuccess = { (acc, ws) ->
                     sessionStore.activeAccountId = acc.id
                     sessionStore.activeWorkspaceId = ws.id
+                    sessionStore.authProvider = AuthProviderType.LOCAL_DEMO.wireValue
+                    sessionStore.isEmailVerified = false
                     activeAccountId.value = acc.id
                     activeWorkspaceId.value = ws.id
                     _ui.update {
@@ -380,6 +708,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                             hasExistingAccount = true,
                             activeAccount = acc,
                             activeWorkspace = ws,
+                            authSessionLabel = "Local Sample Workspace (synthetic demo)",
                             currentTab = MainTab.HOME,
                             statusMessage = "Opened sample Harare retail workspace (synthetic data)."
                         )
@@ -405,6 +734,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         val req = supabaseOAuth.createGoogleSignInRequest()
         sessionStore.pendingPkceVerifier = req.codeVerifier
         sessionStore.pendingOAuthState = req.state
+        sessionStore.pendingAuthFlow = AuthFlowType.GOOGLE.wireValue
         _ui.update { it.copy(errorMessage = null, statusMessage = null, isBusy = true) }
 
         supabaseOAuth.openInBrowser(context, req.authorizeUri).fold(
@@ -423,77 +753,142 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    /**
+     * Handles all Supabase Auth callbacks returning to `com.aistudio.vendra.bzklmq://auth/callback`:
+     * Google OAuth, email verification links, and password recovery links.
+     */
     fun handleOAuthCallback(uri: Uri) {
         if (!supabaseOAuth.isExpectedCallback(uri)) return
         val expectedState = sessionStore.pendingOAuthState
         val verifier = sessionStore.pendingPkceVerifier
-        // Single-use PKCE state: clear immediately to prevent replay.
-        sessionStore.clearPendingOAuth()
+        val pendingFlow = AuthFlowType.fromWire(sessionStore.pendingAuthFlow)
 
-        when (val result = supabaseOAuth.parseCallback(uri, expectedState)) {
-            is OAuthCallbackResult.Cancelled -> {
-                _ui.update { it.copy(isBusy = false, showRevealSplash = false, errorMessage = result.message) }
+        val parsed = supabaseOAuth.parseAuthCallback(
+            uri = uri,
+            expectedState = expectedState,
+            pendingFlow = pendingFlow,
+            isAlreadyConsumed = sessionStore::isCallbackHashConsumed,
+        )
+
+        // Single-use PKCE state: clear immediately to prevent replay for non-duplicate callbacks.
+        if (parsed !is AuthCallbackResult.Duplicate) {
+            sessionStore.clearPendingOAuth()
+        }
+
+        when (parsed) {
+            is AuthCallbackResult.Cancelled -> {
+                _ui.update { it.copy(isBusy = false, showRevealSplash = false, errorMessage = parsed.message) }
             }
-            is OAuthCallbackResult.Error -> {
-                _ui.update { it.copy(isBusy = false, showRevealSplash = false, errorMessage = result.message) }
+            is AuthCallbackResult.Expired -> {
+                val pendingEmail = sessionStore.pendingVerificationEmail
+                val nextRoute = when {
+                    pendingFlow == AuthFlowType.PASSWORD_RECOVERY -> AuthUiRoute.ForgotPassword()
+                    !pendingEmail.isNullOrBlank() -> AuthUiRoute.VerificationPending(pendingEmail)
+                    else -> AuthUiRoute.SignIn
+                }
+                _ui.update {
+                    it.copy(
+                        isBusy = false,
+                        showRevealSplash = false,
+                        authRoute = nextRoute,
+                        errorMessage = parsed.message,
+                    )
+                }
             }
-            is OAuthCallbackResult.Success -> {
+            is AuthCallbackResult.Duplicate -> {
+                _ui.update {
+                    it.copy(
+                        isBusy = false,
+                        showRevealSplash = false,
+                        errorMessage = parsed.message,
+                    )
+                }
+            }
+            is AuthCallbackResult.Invalid -> {
+                _ui.update {
+                    it.copy(
+                        isBusy = false,
+                        showRevealSplash = false,
+                        errorMessage = parsed.message,
+                    )
+                }
+            }
+            is AuthCallbackResult.PkceCode -> {
                 if (verifier.isNullOrBlank()) {
-                    _ui.update {
-                        it.copy(
-                            isBusy = false,
-                            showRevealSplash = false,
-                            errorMessage = "Sign-in session expired. Please tap Continue with Google again."
-                        )
+                    val hint = when (parsed.flowHint) {
+                        AuthFlowType.PASSWORD_RECOVERY ->
+                            "This reset link must be opened on the device where you requested it, or request a new reset email."
+                        AuthFlowType.EMAIL_VERIFY ->
+                            "This verification link expired or was opened from a different session. Tap Resend Verification Email."
+                        else -> "Sign-in session expired. Please tap Continue with Google again."
                     }
+                    _ui.update { it.copy(isBusy = false, showRevealSplash = false, errorMessage = hint) }
                     return
                 }
+                sessionStore.recordConsumedCallbackHash(parsed.fingerprint)
                 viewModelScope.launch {
                     _ui.update { it.copy(isBusy = true, showRevealSplash = false, errorMessage = null) }
-                    supabaseOAuth.exchangeCodeForSession(result.code, verifier).fold(
+                    supabaseOAuth.exchangeCodeForSession(parsed.code, verifier).fold(
                         onSuccess = { session ->
-                            // Persist tokens encrypted via Android Keystore AES-256-GCM
-                            sessionStore.supabaseAccessToken = session.accessToken
-                            sessionStore.supabaseRefreshToken = session.refreshToken
-                            sessionStore.supabaseExpiresAtEpochSec = session.expiresAtEpochSec
-                            sessionStore.supabaseUserId = session.userId
-                            sessionStore.supabaseUserEmail = session.email
-
-                            repo.linkOrCreateOAuthAccount(session.email, session.displayName).fold(
-                                onSuccess = { (acc, workspaces) ->
-                                    val ws = workspaces.firstOrNull()
-                                    sessionStore.activeAccountId = acc.id
-                                    sessionStore.activeWorkspaceId = ws?.id
-                                    activeAccountId.value = acc.id
-                                    activeWorkspaceId.value = ws?.id
-                                    _ui.update {
-                                        it.copy(
-                                            isBusy = false,
-                                            hasExistingAccount = true,
-                                            activeAccount = acc,
-                                            authSessionLabel = "Google OAuth (Supabase) — verified",
-                                            workspaces = workspaces,
-                                            activeWorkspace = ws,
-                                            currentTab = MainTab.HOME,
-                                            statusMessage = "Signed in with Google (${acc.email})."
-                                        )
-                                    }
-                                },
-                                onFailure = { e ->
-                                    _ui.update {
-                                        it.copy(
-                                            isBusy = false,
-                                            errorMessage = e.message ?: "Could not open local workspace for Google account."
-                                        )
-                                    }
-                                }
-                            )
+                            routeVerifiedCallbackSession(session, parsed.flowHint ?: AuthFlowType.GOOGLE)
                         },
                         onFailure = { e ->
                             _ui.update {
                                 it.copy(
                                     isBusy = false,
-                                    errorMessage = e.message ?: "Failed to complete Google Sign-In."
+                                    errorMessage = e.message ?: "Link expired or invalid. Please try again."
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+            is AuthCallbackResult.TokenHash -> {
+                sessionStore.recordConsumedCallbackHash(parsed.fingerprint)
+                val targetFlow = if (parsed.type == "recovery") {
+                    AuthFlowType.PASSWORD_RECOVERY
+                } else {
+                    AuthFlowType.EMAIL_VERIFY
+                }
+                viewModelScope.launch {
+                    _ui.update { it.copy(isBusy = true, showRevealSplash = false, errorMessage = null) }
+                    supabaseOAuth.verifyTokenHash(parsed.tokenHash, parsed.type).fold(
+                        onSuccess = { session ->
+                            routeVerifiedCallbackSession(session, targetFlow)
+                        },
+                        onFailure = { e ->
+                            _ui.update {
+                                it.copy(
+                                    isBusy = false,
+                                    errorMessage = e.message ?: "Verification link expired or invalid. Request a new email."
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+            is AuthCallbackResult.ImplicitTokens -> {
+                sessionStore.recordConsumedCallbackHash(parsed.fingerprint)
+                val targetFlow = if (parsed.type == "recovery") {
+                    AuthFlowType.PASSWORD_RECOVERY
+                } else {
+                    AuthFlowType.EMAIL_VERIFY
+                }
+                viewModelScope.launch {
+                    _ui.update { it.copy(isBusy = true, showRevealSplash = false, errorMessage = null) }
+                    supabaseOAuth.fetchUserWithToken(
+                        accessToken = parsed.accessToken,
+                        refreshToken = parsed.refreshToken,
+                        expiresInSec = parsed.expiresInSec,
+                    ).fold(
+                        onSuccess = { session ->
+                            routeVerifiedCallbackSession(session, targetFlow)
+                        },
+                        onFailure = { e ->
+                            _ui.update {
+                                it.copy(
+                                    isBusy = false,
+                                    errorMessage = e.message ?: "Could not verify the link. Please request a new email."
                                 )
                             }
                         }
@@ -503,9 +898,171 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private suspend fun routeVerifiedCallbackSession(session: SupabaseSession, flow: AuthFlowType) {
+        when (flow) {
+            AuthFlowType.PASSWORD_RECOVERY -> {
+                // Keep recovery token encrypted in Keystore ONLY until user chooses a new password.
+                sessionStore.pendingRecoveryAccessToken = session.accessToken
+                sessionStore.supabaseUserEmail = session.email
+                _ui.update {
+                    it.copy(
+                        isBusy = false,
+                        activeAccount = null,
+                        activeWorkspace = null,
+                        authRoute = AuthUiRoute.ResetPassword(session.email),
+                        statusMessage = "Identity confirmed. Set a new password for ${session.email}.",
+                    )
+                }
+            }
+            AuthFlowType.EMAIL_VERIFY -> {
+                if (!session.emailVerified) {
+                    lockUnverifiedAccount(session.email)
+                    return
+                }
+                val draft = PendingDraftCodec.decode(sessionStore.pendingWorkspaceDraftJson)
+                completeVerifiedEmailLogin(session, draft, showSuccessScreen = true)
+            }
+            AuthFlowType.GOOGLE -> {
+                persistVerifiedSession(session, AuthProviderType.GOOGLE)
+                repo.linkOrCreateOAuthAccount(session.email, session.displayName).fold(
+                    onSuccess = { (acc, workspaces) ->
+                        val ws = workspaces.firstOrNull()
+                        sessionStore.activeAccountId = acc.id
+                        sessionStore.activeWorkspaceId = ws?.id
+                        activeAccountId.value = acc.id
+                        activeWorkspaceId.value = ws?.id
+                        _ui.update {
+                            it.copy(
+                                isBusy = false,
+                                hasExistingAccount = true,
+                                activeAccount = acc,
+                                authSessionLabel = "Google OAuth (Supabase) — verified",
+                                isEmailVerified = session.emailVerified,
+                                workspaces = workspaces,
+                                activeWorkspace = ws,
+                                currentTab = MainTab.HOME,
+                                statusMessage = "Signed in with Google (${acc.email})."
+                            )
+                        }
+                    },
+                    onFailure = { e ->
+                        _ui.update {
+                            it.copy(
+                                isBusy = false,
+                                errorMessage = e.message ?: "Could not open local workspace for Google account."
+                            )
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    private suspend fun completeVerifiedEmailLogin(
+        session: SupabaseSession,
+        draft: PendingWorkspaceDraft?,
+        showSuccessScreen: Boolean,
+    ) {
+        persistVerifiedSession(session, AuthProviderType.EMAIL)
+        sessionStore.clearPendingVerification()
+        repo.linkOrCreateVerifiedAccount(session.email, session.displayName, draft).fold(
+            onSuccess = { (acc, workspaces) ->
+                if (showSuccessScreen) {
+                    pendingVerifiedTransition = acc to workspaces
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            hasExistingAccount = true,
+                            isEmailVerified = true,
+                            authSessionLabel = "Email verified (Supabase)",
+                            authRoute = AuthUiRoute.VerificationSuccess(session.email),
+                            statusMessage = "Email verified successfully.",
+                        )
+                    }
+                } else {
+                    val ws = workspaces.firstOrNull()
+                    sessionStore.activeAccountId = acc.id
+                    sessionStore.activeWorkspaceId = ws?.id
+                    activeAccountId.value = acc.id
+                    activeWorkspaceId.value = ws?.id
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            hasExistingAccount = true,
+                            activeAccount = acc,
+                            workspaces = workspaces,
+                            activeWorkspace = ws,
+                            isEmailVerified = true,
+                            authSessionLabel = "Email verified (Supabase) — active session",
+                            currentTab = MainTab.HOME,
+                        )
+                    }
+                }
+            },
+            onFailure = { e ->
+                _ui.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = e.message ?: "Could not open local workspace.",
+                    )
+                }
+            }
+        )
+    }
+
+    private fun persistVerifiedSession(session: SupabaseSession, provider: AuthProviderType) {
+        sessionStore.supabaseAccessToken = session.accessToken
+        sessionStore.supabaseRefreshToken = session.refreshToken
+        sessionStore.supabaseExpiresAtEpochSec = session.expiresAtEpochSec
+        sessionStore.supabaseUserId = session.userId
+        sessionStore.supabaseUserEmail = session.email
+        sessionStore.authProvider = provider.wireValue
+        sessionStore.isEmailVerified = session.emailVerified
+    }
+
+    private fun lockUnverifiedAccount(email: String) {
+        sessionStore.clearSessionOnly()
+        sessionStore.pendingVerificationEmail = email
+        activeAccountId.value = null
+        activeWorkspaceId.value = null
+        _ui.update {
+            it.copy(
+                isBusy = false,
+                activeAccount = null,
+                activeWorkspace = null,
+                isEmailVerified = false,
+                authSessionLabel = "Email verification pending",
+                authRoute = AuthUiRoute.VerificationPending(email),
+                errorMessage = "Please verify your email address before accessing VENDRA.",
+            )
+        }
+    }
+
+    private fun startResendCooldown() {
+        val untilMs = System.currentTimeMillis() + (AuthValidation.RESEND_COOLDOWN_SECONDS * 1000L)
+        sessionStore.resendCooldownUntilMs = untilMs
+        startCooldownTickerIfNeeded()
+    }
+
+    private fun startCooldownTickerIfNeeded() {
+        cooldownJob?.cancel()
+        cooldownJob = viewModelScope.launch {
+            while (true) {
+                val rem = AuthValidation.remainingCooldownSeconds(
+                    sessionStore.resendCooldownUntilMs,
+                    System.currentTimeMillis()
+                ).toInt()
+                _ui.update { it.copy(resendCooldownSeconds = rem) }
+                if (rem <= 0) break
+                delay(1000L)
+            }
+        }
+    }
+
     fun signOut() {
         // Best-effort remote session revocation; never deletes local business records.
         val tokenToRevoke = sessionStore.supabaseAccessToken
+        pendingVerifiedTransition = null
         sessionStore.clearSessionOnly()
         if (!tokenToRevoke.isNullOrBlank()) {
             viewModelScope.launch { supabaseOAuth.revokeSession(tokenToRevoke) }
@@ -516,6 +1073,9 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 activeAccount = null,
                 activeWorkspace = null,
+                isEmailVerified = false,
+                authSessionLabel = "Signed out",
+                authRoute = AuthUiRoute.SignIn,
                 workspaces = emptyList(),
                 products = emptyList(),
                 customers = emptyList(),

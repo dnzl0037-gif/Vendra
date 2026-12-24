@@ -178,6 +178,34 @@ class SecureSessionStore(context: Context) {
         get() = getDecrypted(KEY_OAUTH_STATE)
         set(value) = putEncrypted(KEY_OAUTH_STATE, value)
 
+    var pendingAuthFlow: String?
+        get() = getDecrypted(KEY_PENDING_AUTH_FLOW)
+        set(value) = putEncrypted(KEY_PENDING_AUTH_FLOW, value)
+
+    var authProvider: String?
+        get() = getDecrypted(KEY_AUTH_PROVIDER)
+        set(value) = putEncrypted(KEY_AUTH_PROVIDER, value)
+
+    var isEmailVerified: Boolean
+        get() = getDecrypted(KEY_EMAIL_VERIFIED) == "true"
+        set(value) = putEncrypted(KEY_EMAIL_VERIFIED, if (value) "true" else "false")
+
+    var pendingVerificationEmail: String?
+        get() = getDecrypted(KEY_PENDING_VERIFY_EMAIL)
+        set(value) = putEncrypted(KEY_PENDING_VERIFY_EMAIL, value)
+
+    var pendingWorkspaceDraftJson: String?
+        get() = getDecrypted(KEY_PENDING_WORKSPACE_DRAFT)
+        set(value) = putEncrypted(KEY_PENDING_WORKSPACE_DRAFT, value)
+
+    var pendingRecoveryAccessToken: String?
+        get() = getDecrypted(KEY_RECOVERY_ACCESS_TOKEN)
+        set(value) = putEncrypted(KEY_RECOVERY_ACCESS_TOKEN, value)
+
+    var resendCooldownUntilMs: Long
+        get() = getDecrypted(KEY_RESEND_COOLDOWN_UNTIL)?.toLongOrNull() ?: 0L
+        set(value) = putEncrypted(KEY_RESEND_COOLDOWN_UNTIL, if (value > 0L) value.toString() else null)
+
     var themeMode: String
         get() = prefs.getString(KEY_THEME_MODE, "LIGHT") ?: "LIGHT"
         set(value) = prefs.edit().putString(KEY_THEME_MODE, value).apply()
@@ -189,10 +217,51 @@ class SecureSessionStore(context: Context) {
     fun hasSupabaseSession(): Boolean =
         !supabaseRefreshToken.isNullOrBlank() || !supabaseAccessToken.isNullOrBlank()
 
+    fun isCallbackHashConsumed(hash: String): Boolean {
+        if (hash.isBlank()) return false
+        val existing = getDecrypted(KEY_CONSUMED_CALLBACK_HASHES)
+            ?.split(",")
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
+        return hash in existing
+    }
+
+    fun recordConsumedCallbackHash(hash: String) {
+        if (hash.isBlank()) return
+        val existing = getDecrypted(KEY_CONSUMED_CALLBACK_HASHES)
+            ?.split(",")
+            ?.filter { it.isNotBlank() }
+            ?.toMutableList()
+            ?: mutableListOf()
+        if (hash !in existing) {
+            existing.add(hash)
+            val trimmed = if (existing.size > MAX_CONSUMED_HASHES) {
+                existing.takeLast(MAX_CONSUMED_HASHES)
+            } else {
+                existing
+            }
+            putEncrypted(KEY_CONSUMED_CALLBACK_HASHES, trimmed.joinToString(","))
+        }
+    }
+
     fun clearPendingOAuth() {
         prefs.edit()
             .remove(KEY_PKCE_VERIFIER)
             .remove(KEY_OAUTH_STATE)
+            .remove(KEY_PENDING_AUTH_FLOW)
+            .apply()
+    }
+
+    fun clearPendingVerification() {
+        prefs.edit()
+            .remove(KEY_PENDING_VERIFY_EMAIL)
+            .remove(KEY_PENDING_WORKSPACE_DRAFT)
+            .apply()
+    }
+
+    fun clearPendingRecovery() {
+        prefs.edit()
+            .remove(KEY_RECOVERY_ACCESS_TOKEN)
             .apply()
     }
 
@@ -206,8 +275,12 @@ class SecureSessionStore(context: Context) {
             .remove(KEY_SB_EXPIRES_AT)
             .remove(KEY_SB_USER_ID)
             .remove(KEY_SB_USER_EMAIL)
+            .remove(KEY_AUTH_PROVIDER)
+            .remove(KEY_EMAIL_VERIFIED)
             .remove(KEY_PKCE_VERIFIER)
             .remove(KEY_OAUTH_STATE)
+            .remove(KEY_PENDING_AUTH_FLOW)
+            .remove(KEY_RECOVERY_ACCESS_TOKEN)
             .apply()
     }
 
@@ -215,6 +288,7 @@ class SecureSessionStore(context: Context) {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "vendra_session_master_key"
         private const val PREFS_NAME = "vendra_secure_session"
+        private const val MAX_CONSUMED_HASHES = 20
         private const val KEY_ACCOUNT_ID = "enc_account_id"
         private const val KEY_WORKSPACE_ID = "enc_workspace_id"
         private const val KEY_SB_ACCESS_TOKEN = "enc_sb_access_token"
@@ -222,8 +296,16 @@ class SecureSessionStore(context: Context) {
         private const val KEY_SB_EXPIRES_AT = "enc_sb_expires_at"
         private const val KEY_SB_USER_ID = "enc_sb_user_id"
         private const val KEY_SB_USER_EMAIL = "enc_sb_user_email"
+        private const val KEY_AUTH_PROVIDER = "enc_auth_provider"
+        private const val KEY_EMAIL_VERIFIED = "enc_email_verified"
+        private const val KEY_PENDING_VERIFY_EMAIL = "enc_pending_verify_email"
+        private const val KEY_PENDING_WORKSPACE_DRAFT = "enc_pending_workspace_draft"
+        private const val KEY_RECOVERY_ACCESS_TOKEN = "enc_recovery_access_token"
+        private const val KEY_RESEND_COOLDOWN_UNTIL = "enc_resend_cooldown_until"
+        private const val KEY_CONSUMED_CALLBACK_HASHES = "enc_consumed_cb_hashes"
         private const val KEY_PKCE_VERIFIER = "enc_pkce_verifier"
         private const val KEY_OAUTH_STATE = "enc_oauth_state"
+        private const val KEY_PENDING_AUTH_FLOW = "enc_pending_auth_flow"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_SEEN_INTRO = "seen_intro"
     }

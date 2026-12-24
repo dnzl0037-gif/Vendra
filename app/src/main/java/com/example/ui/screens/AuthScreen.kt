@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,7 +26,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.core.MoneyFormatter
+import com.example.auth.AuthValidation
+import com.example.ui.AuthUiRoute
 import com.example.ui.VendraUiState
 import com.example.ui.components.VendraCard
 import com.example.ui.components.VendraMonogram
@@ -32,23 +38,16 @@ fun AuthScreen(
     ui: VendraUiState,
     onGoogleSignIn: () -> Unit,
     onSignIn: (String, String) -> Unit,
-    onRegister: (String, String, String, String, String, String, String, Boolean) -> Unit,
+    onRegister: (String, String, String, String, String, String, String, String, Boolean) -> Unit,
+    onResendVerification: (String) -> Unit,
+    onContinueAfterVerification: () -> Unit,
+    onRequestPasswordReset: (String) -> Unit,
+    onSubmitNewPassword: (String, String) -> Unit,
+    onNavigateRoute: (AuthUiRoute) -> Unit,
     onLaunchDemo: () -> Unit,
     onClearError: () -> Unit,
 ) {
-    var isSignUp by remember(ui.hasExistingAccount) { mutableStateOf(!ui.hasExistingAccount) }
-    var displayName by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
-    var workspaceName by remember { mutableStateOf("") }
-    var businessType by remember { mutableStateOf("Retail Shop") }
-    var baseCurrency by remember { mutableStateOf("USD") }
-    var seedSample by remember { mutableStateOf(false) }
-
     val ext = VendraThemeExtras.colors
-    val businessTypes = listOf("Retail Shop", "Supermarket", "Wholesale", "Restaurant", "Salon", "Service Provider", "Online Seller")
 
     Column(
         modifier = Modifier
@@ -66,24 +65,18 @@ fun AuthScreen(
         ) {
             Column {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        VendraMonogram(size = 34.dp, primaryColor = Color.White, secondaryColor = Color(0xFF7DD3FC))
-                        Text(
-                            text = "VENDRA",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                color = Color.White,
-                                letterSpacing = 3.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                        )
-                    }
+                    VendraMonogram(size = 34.dp, primaryColor = Color.White, secondaryColor = Color(0xFF7DD3FC))
+                    Text(
+                        text = "VENDRA",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            color = Color.White,
+                            letterSpacing = 3.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
                 }
                 Spacer(modifier = Modifier.height(18.dp))
                 Text(
@@ -107,193 +100,68 @@ fun AuthScreen(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Segmented Auth Mode Switch
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = !isSignUp,
-                    onClick = { isSignUp = false; onClearError() },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    modifier = Modifier.testTag("auth_tab_signin"),
-                ) { Text("Sign In") }
-                SegmentedButton(
-                    selected = isSignUp,
-                    onClick = { isSignUp = true; onClearError() },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    modifier = Modifier.testTag("auth_tab_signup"),
-                ) { Text("Create Account") }
-            }
-
-            if (ui.errorMessage != null) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp))
-                        Text(ui.errorMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                    }
-                }
-            }
-
-            VendraCard(contentPadding = PaddingValues(18.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (isSignUp) {
-                        OutlinedTextField(
-                            value = displayName,
-                            onValueChange = { displayName = it },
-                            label = { Text("Your full name") },
-                            leadingIcon = { Icon(Icons.Rounded.Person, null) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("signup_name"),
-                        )
-                    }
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it },
-                        label = { Text("Email address") },
-                        leadingIcon = { Icon(Icons.Rounded.Email, null) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("auth_email"),
+            AnimatedContent(
+                targetState = ui.authRoute,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "vendra_auth_route",
+            ) { route ->
+                when (route) {
+                    is AuthUiRoute.VerificationPending -> VerificationPendingView(
+                        email = route.email,
+                        cooldownSeconds = ui.resendCooldownSeconds,
+                        isBusy = ui.isBusy,
+                        errorMessage = ui.errorMessage,
+                        statusMessage = ui.statusMessage,
+                        onResend = onResendVerification,
+                        onBackToSignIn = { onNavigateRoute(AuthUiRoute.SignIn) },
                     )
-                    if (isSignUp) {
-                        OutlinedTextField(
-                            value = phone,
-                            onValueChange = { phone = it },
-                            label = { Text("Phone (e.g. 0772 123 456)") },
-                            leadingIcon = { Icon(Icons.Rounded.Phone, null) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("signup_phone"),
-                        )
-                    }
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(if (isSignUp) "Passcode / password (min 6 chars)" else "Password") },
-                        leadingIcon = { Icon(Icons.Rounded.Lock, null) },
-                        trailingIcon = {
-                            IconButton(onClick = { showPassword = !showPassword }) {
-                                Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Toggle password visibility")
-                            }
-                        },
-                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("auth_password"),
+                    is AuthUiRoute.VerificationSuccess -> VerificationSuccessView(
+                        email = route.email,
+                        onContinue = onContinueAfterVerification,
                     )
-
-                    if (isSignUp) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        Text("First Business Workspace", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                        OutlinedTextField(
-                            value = workspaceName,
-                            onValueChange = { workspaceName = it },
-                            label = { Text("Business name") },
-                            leadingIcon = { Icon(Icons.Rounded.Storefront, null) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("signup_workspace"),
-                        )
-
-                        var typeMenu by remember { mutableStateOf(false) }
-                        Box {
-                            OutlinedTextField(
-                                value = businessType,
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("Business type") },
-                                trailingIcon = {
-                                    IconButton(onClick = { typeMenu = true }) {
-                                        Icon(Icons.Rounded.ArrowDropDown, "Choose business type")
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                                businessTypes.forEach { t ->
-                                    DropdownMenuItem(text = { Text(t) }, onClick = { businessType = t; typeMenu = false })
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf("USD", "ZiG", "ZAR", "GBP").forEach { cur ->
-                                FilterChip(
-                                    selected = baseCurrency == cur,
-                                    onClick = { baseCurrency = cur },
-                                    label = { Text(cur) },
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = seedSample, onCheckedChange = { seedSample = it })
-                            Text(
-                                "Pre-load sample Harare retail data (synthetic)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Button(
-                        onClick = {
-                            if (isSignUp) {
-                                onRegister(displayName, email, phone, password, workspaceName, businessType, baseCurrency, seedSample)
-                            } else {
-                                onSignIn(email, password)
-                            }
+                    is AuthUiRoute.ForgotPassword -> ForgotPasswordView(
+                        prefillEmail = route.prefillEmail,
+                        isBusy = ui.isBusy,
+                        errorMessage = ui.errorMessage,
+                        onSubmit = onRequestPasswordReset,
+                        onBack = { onNavigateRoute(AuthUiRoute.SignIn) },
+                    )
+                    is AuthUiRoute.PasswordResetSent -> PasswordResetSentView(
+                        email = route.email,
+                        cooldownSeconds = ui.resendCooldownSeconds,
+                        isBusy = ui.isBusy,
+                        errorMessage = ui.errorMessage,
+                        statusMessage = ui.statusMessage,
+                        onResend = onRequestPasswordReset,
+                        onBackToSignIn = { onNavigateRoute(AuthUiRoute.SignIn) },
+                    )
+                    is AuthUiRoute.ResetPassword -> ResetPasswordView(
+                        email = route.email,
+                        isBusy = ui.isBusy,
+                        errorMessage = ui.errorMessage,
+                        statusMessage = ui.statusMessage,
+                        onSubmitNewPassword = onSubmitNewPassword,
+                        onCancel = { onNavigateRoute(AuthUiRoute.SignIn) },
+                    )
+                    AuthUiRoute.PasswordResetSuccess -> PasswordResetSuccessView(
+                        onSignIn = { onNavigateRoute(AuthUiRoute.SignIn) },
+                    )
+                    AuthUiRoute.SignIn, AuthUiRoute.SignUp -> SignInOrSignUpForm(
+                        isSignUp = route is AuthUiRoute.SignUp,
+                        ui = ui,
+                        onSwitchMode = { signUp ->
+                            onClearError()
+                            onNavigateRoute(if (signUp) AuthUiRoute.SignUp else AuthUiRoute.SignIn)
                         },
-                        enabled = !ui.isBusy,
-                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("auth_submit_button"),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        if (ui.isBusy) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        } else {
-                            Text(if (isSignUp) "Create Local Vault & Start" else "Sign In Locally")
-                        }
-                    }
+                        onSignIn = onSignIn,
+                        onRegister = onRegister,
+                        onForgotPassword = { prefill ->
+                            onNavigateRoute(AuthUiRoute.ForgotPassword(prefill))
+                        },
+                        onGoogleSignIn = onGoogleSignIn,
+                        onLaunchDemo = onLaunchDemo,
+                    )
                 }
-            }
-
-            // Supabase Google OAuth Sign-In
-            Button(
-                onClick = onGoogleSignIn,
-                enabled = !ui.isBusy,
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("google_signin_button"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            ) {
-                Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Continue with Google", style = MaterialTheme.typography.labelLarge)
-            }
-
-            // Instant Sample Workspace Exploration
-            OutlinedButton(
-                onClick = onLaunchDemo,
-                enabled = !ui.isBusy,
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("demo_workspace_button"),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Explore Sample Harare Workspace")
             }
 
             // Honest Local-First Security Notice
@@ -307,12 +175,248 @@ fun AuthScreen(
                 ) {
                     Icon(Icons.Rounded.VerifiedUser, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     Text(
-                        text = "Google Sign-In uses Supabase Auth with PKCE; tokens stay encrypted via Android Keystore. Local account credentials are hashed with PBKDF2-SHA256. All business records stay strictly on this device and never sync automatically.",
+                        text = "Authentication uses Supabase Auth with mandatory email confirmation and Google OAuth (PKCE). Tokens are encrypted via Android Keystore. All sales, inventory, and customer records stay strictly on this device.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SignInOrSignUpForm(
+    isSignUp: Boolean,
+    ui: VendraUiState,
+    onSwitchMode: (Boolean) -> Unit,
+    onSignIn: (String, String) -> Unit,
+    onRegister: (String, String, String, String, String, String, String, String, Boolean) -> Unit,
+    onForgotPassword: (String) -> Unit,
+    onGoogleSignIn: () -> Unit,
+    onLaunchDemo: () -> Unit,
+) {
+    var displayName by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var showConfirmPassword by remember { mutableStateOf(false) }
+    var workspaceName by remember { mutableStateOf("") }
+    var businessType by remember { mutableStateOf("Retail Shop") }
+    var baseCurrency by remember { mutableStateOf("USD") }
+    var seedSample by remember { mutableStateOf(false) }
+
+    val businessTypes = listOf("Retail Shop", "Supermarket", "Wholesale", "Restaurant", "Salon", "Service Provider", "Online Seller")
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = !isSignUp,
+                onClick = { onSwitchMode(false) },
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                modifier = Modifier.testTag("auth_tab_signin"),
+            ) { Text("Sign In") }
+            SegmentedButton(
+                selected = isSignUp,
+                onClick = { onSwitchMode(true) },
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                modifier = Modifier.testTag("auth_tab_signup"),
+            ) { Text("Create Account") }
+        }
+
+        if (ui.errorMessage != null) AuthBanner(ui.errorMessage, isError = true)
+        if (ui.statusMessage != null && ui.errorMessage == null) AuthBanner(ui.statusMessage, isError = false)
+
+        VendraCard(contentPadding = PaddingValues(18.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (isSignUp) {
+                    OutlinedTextField(
+                        value = displayName,
+                        onValueChange = { displayName = it },
+                        label = { Text("Your full name") },
+                        leadingIcon = { Icon(Icons.Rounded.Person, null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("signup_name"),
+                    )
+                }
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email address") },
+                    leadingIcon = { Icon(Icons.Rounded.Email, null) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("auth_email"),
+                )
+                if (isSignUp) {
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it },
+                        label = { Text("Phone (e.g. 0772 123 456)") },
+                        leadingIcon = { Icon(Icons.Rounded.Phone, null) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("signup_phone"),
+                    )
+                }
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = {
+                        Text(if (isSignUp) "Password (min ${AuthValidation.MIN_PASSWORD_LENGTH} chars)" else "Password")
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, null) },
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Toggle password visibility")
+                        }
+                    },
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("auth_password"),
+                )
+
+                if (!isSignUp) {
+                    TextButton(
+                        onClick = { onForgotPassword(email) },
+                        modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp).testTag("forgot_password_link"),
+                    ) {
+                        Text("Forgot password?")
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = confirmPassword,
+                        onValueChange = { confirmPassword = it },
+                        label = { Text("Confirm password") },
+                        leadingIcon = { Icon(Icons.Rounded.Lock, null) },
+                        trailingIcon = {
+                            IconButton(onClick = { showConfirmPassword = !showConfirmPassword }) {
+                                Icon(if (showConfirmPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Toggle confirm password visibility")
+                            }
+                        },
+                        visualTransformation = if (showConfirmPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("signup_confirm_password"),
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text("First Business Workspace", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(
+                        value = workspaceName,
+                        onValueChange = { workspaceName = it },
+                        label = { Text("Business name") },
+                        leadingIcon = { Icon(Icons.Rounded.Storefront, null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("signup_workspace"),
+                    )
+
+                    var typeMenu by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedTextField(
+                            value = businessType,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Business type") },
+                            trailingIcon = {
+                                IconButton(onClick = { typeMenu = true }) {
+                                    Icon(Icons.Rounded.ArrowDropDown, "Choose business type")
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                            businessTypes.forEach { t ->
+                                DropdownMenuItem(text = { Text(t) }, onClick = { businessType = t; typeMenu = false })
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("USD", "ZiG", "ZAR", "GBP").forEach { cur ->
+                            FilterChip(
+                                selected = baseCurrency == cur,
+                                onClick = { baseCurrency = cur },
+                                label = { Text(cur) },
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = seedSample, onCheckedChange = { seedSample = it })
+                        Text(
+                            "Pre-load sample Harare retail data (synthetic)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Button(
+                    onClick = {
+                        if (isSignUp) {
+                            onRegister(
+                                displayName,
+                                email,
+                                phone,
+                                password,
+                                confirmPassword,
+                                workspaceName,
+                                businessType,
+                                baseCurrency,
+                                seedSample,
+                            )
+                        } else {
+                            onSignIn(email, password)
+                        }
+                    },
+                    enabled = !ui.isBusy,
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("auth_submit_button"),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    if (ui.isBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    } else {
+                        Text(if (isSignUp) "Create Account & Verify Email" else "Sign In")
+                    }
+                }
+            }
+        }
+
+        // Supabase Google OAuth Sign-In
+        Button(
+            onClick = onGoogleSignIn,
+            enabled = !ui.isBusy,
+            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("google_signin_button"),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Continue with Google", style = MaterialTheme.typography.labelLarge)
+        }
+
+        // Instant Sample Workspace Exploration
+        OutlinedButton(
+            onClick = onLaunchDemo,
+            enabled = !ui.isBusy,
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("demo_workspace_button"),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Explore Sample Harare Workspace")
         }
     }
 }

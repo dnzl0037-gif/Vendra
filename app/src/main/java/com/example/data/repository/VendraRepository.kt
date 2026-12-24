@@ -74,25 +74,42 @@ class VendraRepository(
     suspend fun linkOrCreateOAuthAccount(
         email: String,
         displayName: String,
+    ): Result<Pair<AccountEntity, List<WorkspaceEntity>>> =
+        linkOrCreateVerifiedAccount(email = email, displayName = displayName, draft = null)
+
+    /**
+     * Links a verified Supabase identity (Google OAuth or confirmed email/password) to an existing
+     * local account by email (preserving 100% of existing local workspaces and business records),
+     * or creates a new isolated local account + workspace from the user's signup draft.
+     */
+    suspend fun linkOrCreateVerifiedAccount(
+        email: String,
+        displayName: String,
+        draft: com.example.auth.PendingWorkspaceDraft? = null,
     ): Result<Pair<AccountEntity, List<WorkspaceEntity>>> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanEmail = email.trim().lowercase()
-            require(cleanEmail.contains("@")) { "Invalid Google account email." }
+            require(cleanEmail.contains("@")) { "Invalid account email." }
             val existing = dao.getAccountByEmail(cleanEmail)
             if (existing != null) {
                 val existingWorkspaces = dao.getWorkspacesForAccount(existing.id)
                 if (existingWorkspaces.isNotEmpty()) {
                     return@runCatching existing to existingWorkspaces
                 }
+                val wsName = draft?.workspaceName?.trim()?.takeIf { it.isNotBlank() }
+                    ?: "${existing.displayName}'s Business"
+                val baseCurrency = draft?.baseCurrency?.takeIf { it.isNotBlank() } ?: "USD"
+                val now = System.currentTimeMillis()
                 val defaultWs = WorkspaceEntity(
                     id = newId(),
                     accountId = existing.id,
-                    name = "${existing.displayName}'s Business",
-                    businessType = "Retail Shop",
-                    baseCurrency = "USD",
-                    secondaryCurrency = "ZiG",
+                    name = wsName,
+                    businessType = draft?.businessType?.ifBlank { "Retail Shop" } ?: "Retail Shop",
+                    baseCurrency = baseCurrency,
+                    secondaryCurrency = if (baseCurrency == "USD") "ZiG" else "USD",
                     exchangeRateMicros = 26_500_000L,
-                    createdAtUtc = System.currentTimeMillis(),
+                    phone = draft?.phone?.trim().orEmpty().ifBlank { existing.phone },
+                    createdAtUtc = now,
                 )
                 db.withTransaction {
                     dao.insertWorkspace(defaultWs)
@@ -101,27 +118,33 @@ class VendraRepository(
                             id = newId(),
                             workspaceId = defaultWs.id,
                             name = existing.displayName,
-                            phone = existing.phone,
+                            phone = defaultWs.phone,
                             role = StaffRole.OWNER,
                             isActive = true,
-                            createdAtUtc = System.currentTimeMillis(),
+                            createdAtUtc = now,
                         )
                     )
+                    if (draft?.seedSampleData == true) {
+                        seedSampleWorkspaceInternal(defaultWs.id, baseCurrency, now)
+                    }
                 }
                 return@runCatching existing to listOf(defaultWs)
             }
 
-            // Create random unguessable local credential hash (account signs in via Google OAuth)
+            // Create random unguessable local credential hash (account authenticates via Supabase Auth)
             val saltBytes = CryptoEngine.generateSalt()
             val randomSecret = Base64.encodeToString(CryptoEngine.randomBytes(32), Base64.NO_WRAP)
             val now = System.currentTimeMillis()
-            val safeName = displayName.trim().ifBlank { cleanEmail.substringBefore("@") }
+            val safeName = draft?.displayName?.trim()?.takeIf { it.isNotBlank() }
+                ?: displayName.trim().ifBlank { cleanEmail.substringBefore("@") }
+            val safePhone = draft?.phone?.trim().orEmpty()
+            val baseCurrency = draft?.baseCurrency?.takeIf { it.isNotBlank() } ?: "USD"
 
             val account = AccountEntity(
                 id = newId(),
                 email = cleanEmail,
                 displayName = safeName,
-                phone = "",
+                phone = safePhone,
                 passwordHash = CryptoEngine.hashPassword(randomSecret, saltBytes),
                 passwordSalt = Base64.encodeToString(saltBytes, Base64.NO_WRAP),
                 createdAtUtc = now,
@@ -129,11 +152,12 @@ class VendraRepository(
             val workspace = WorkspaceEntity(
                 id = newId(),
                 accountId = account.id,
-                name = "$safeName's Business",
-                businessType = "Retail Shop",
-                baseCurrency = "USD",
-                secondaryCurrency = "ZiG",
+                name = draft?.workspaceName?.trim()?.takeIf { it.isNotBlank() } ?: "$safeName's Business",
+                businessType = draft?.businessType?.ifBlank { "Retail Shop" } ?: "Retail Shop",
+                baseCurrency = baseCurrency,
+                secondaryCurrency = if (baseCurrency == "USD") "ZiG" else "USD",
                 exchangeRateMicros = 26_500_000L,
+                phone = safePhone,
                 createdAtUtc = now,
             )
             db.withTransaction {
@@ -144,12 +168,15 @@ class VendraRepository(
                         id = newId(),
                         workspaceId = workspace.id,
                         name = safeName,
-                        phone = "",
+                        phone = safePhone,
                         role = StaffRole.OWNER,
                         isActive = true,
                         createdAtUtc = now,
                     )
                 )
+                if (draft?.seedSampleData == true) {
+                    seedSampleWorkspaceInternal(workspace.id, baseCurrency, now)
+                }
             }
             account to listOf(workspace)
         }

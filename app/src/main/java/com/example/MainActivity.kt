@@ -62,6 +62,11 @@ class MainActivity : ComponentActivity() {
                             onGoogleSignIn = { vm.startGoogleSignIn(this@MainActivity) },
                             onSignIn = vm::signIn,
                             onRegister = vm::registerAccount,
+                            onResendVerification = vm::resendVerificationEmail,
+                            onContinueAfterVerification = vm::continueAfterEmailVerification,
+                            onRequestPasswordReset = vm::requestPasswordReset,
+                            onSubmitNewPassword = vm::submitNewPassword,
+                            onNavigateRoute = vm::navigateAuthRoute,
                             onLaunchDemo = vm::launchSampleWorkspace,
                             onClearError = vm::clearBannerMessages,
                         )
