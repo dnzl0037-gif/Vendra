@@ -23,10 +23,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.core.MoneyFormatter
 import com.example.data.local.WorkspaceEntity
+import com.example.legal.LegalDocumentDialog
+import com.example.legal.LegalDocumentType
 import com.example.ui.VendraUiState
 import com.example.ui.components.StatusPill
 import com.example.ui.components.VendraCard
-import com.example.ui.theme.VendraThemeExtras
 
 @Composable
 fun WorkspacesScreen(
@@ -315,17 +316,19 @@ fun PrivacyScreen(
     onOpenBackup: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    var openLegalDoc by remember { mutableStateOf<LegalDocumentType?>(null) }
+
     Column(modifier = Modifier.fillMaxSize()) {
         SubScreenHeader("Privacy & Security", onBack)
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 VendraCard {
-                    Text("Authentication & Session Status", style = MaterialTheme.typography.titleMedium)
+                    Text("Account & Session Status", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
                     Text(authSessionLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Supabase handles Google OAuth tokens encrypted via Android Keystore. Offline sessions remain truthful and never claim online re-verification. Signing out never deletes local business records.",
+                        "Your sign-in session is encrypted on this device. Signing out clears your active session without deleting your business records.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -333,32 +336,62 @@ fun PrivacyScreen(
                     OutlinedButton(onClick = onOpenBackup, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.EnhancedEncryption, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Export Encrypted Backup (.vendra)")
+                        Text("Export Encrypted Backup")
                     }
                 }
             }
             item {
                 VendraCard {
-                    Text("Local-First Storage Promise", style = MaterialTheme.typography.titleMedium)
+                    Text("Your Data Stays on This Device", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
-                    Text("All sales, payments, customers, products, inventory movements, expenses, and invoices are stored solely inside VENDRA's private on-device SQLite database. Business data is not uploaded to any cloud database, analytics provider, or AI service.", style = MaterialTheme.typography.bodyMedium)
+                    Text("Sales, payments, customers, products, stock movements, expenses, and invoices are stored privately on your phone. VENDRA does not upload your business records to cloud databases, advertisers, or external AI services.", style = MaterialTheme.typography.bodyMedium)
                 }
             }
             item {
                 VendraCard {
-                    Text("Important Data-Loss Notice", style = MaterialTheme.typography.titleMedium)
+                    Text("Backups & Switching Phones", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
-                    Text("Because data stays strictly on this device, signing in on a different phone does not transfer your business records. Android cloud auto-backup is intentionally disabled (`allowBackup=false`). Export encrypted backups regularly using More → Encrypted Backup & Restore.", style = MaterialTheme.typography.bodyMedium)
+                    Text("Because business records stay on this device, signing in on a new phone does not transfer your history automatically. Export an encrypted backup regularly from More → Encrypted Backup.", style = MaterialTheme.typography.bodyMedium)
                 }
             }
             item {
                 VendraCard {
-                    Text("Compliance & Legal Readiness", style = MaterialTheme.typography.titleMedium)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Legal Documents", style = MaterialTheme.typography.titleMedium)
+                        OutlinedButton(
+                            onClick = { openLegalDoc = LegalDocumentType.TERMS },
+                            modifier = Modifier.fillMaxWidth().testTag("privacy_open_terms_button"),
+                        ) {
+                            Icon(Icons.Rounded.Description, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("View Terms and Conditions")
+                        }
+                        OutlinedButton(
+                            onClick = { openLegalDoc = LegalDocumentType.PRIVACY },
+                            modifier = Modifier.fillMaxWidth().testTag("privacy_open_policy_button"),
+                        ) {
+                            Icon(Icons.Rounded.PrivacyTip, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("View Privacy Policy")
+                        }
+                    }
+                }
+            }
+            item {
+                VendraCard {
+                    Text("Important Notice", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
-                    Text("This build does not claim ZIMRA fiscalisation, tax filing approval, or legal certification. Before commercial release in Zimbabwe, review privacy notices and terms against the Cyber and Data Protection Act, POTRAZ requirements, Consumer Protection Act, and record-retention laws with qualified legal counsel.", style = MaterialTheme.typography.bodyMedium)
+                    Text("VENDRA is a free business record-keeping tool. It is not a substitute for audited accounts or certified tax/fiscalisation systems.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
+    }
+
+    openLegalDoc?.let { docType ->
+        LegalDocumentDialog(
+            type = docType,
+            onDismiss = { openLegalDoc = null },
+        )
     }
 }
 
@@ -373,69 +406,20 @@ fun SupportScreen(onBack: () -> Unit) {
                 VendraCard {
                     Text("VENDRA Support", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
-                    Text("Email: dnzl0037@gmail.com\nWhatsApp (supplied): 0718645719", style = MaterialTheme.typography.bodyMedium)
+                    Text("Email: dnzl0037@gmail.com\nPhone / WhatsApp: 0718645719", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(10.dp))
                     Button(onClick = {
                         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:dnzl0037@gmail.com")).apply {
                             putExtra(Intent.EXTRA_SUBJECT, "VENDRA Support Request")
                         }
                         runCatching { context.startActivity(intent) }
-                    }, modifier = Modifier.fillMaxWidth()) {
+                    }, modifier = Modifier.fillMaxWidth().testTag("support_email_button")) {
                         Icon(Icons.Rounded.Email, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Email Support")
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Confirm international phone format (+263...) with the owner before publishing direct wa.me links.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }
-    }
-}
-
-@Composable
-fun PlansScreen(onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
-    val ext = VendraThemeExtras.colors
-    Column(modifier = Modifier.fillMaxSize()) {
-        SubScreenHeader("Plans & Pricing", onBack)
-        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Surface(shape = MaterialTheme.shapes.medium, color = ext.warningContainer) {
-                    Text(
-                        "Planning assumptions only — live billing is not enabled in this release. Local historical records are never locked behind a subscription.",
-                        style = MaterialTheme.typography.bodySmall.copy(color = ext.onWarningContainer),
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
-            }
-            item {
-                PlanCard("Starter", "Free", "Core sales, expenses, customers, catalogue, receipts, and basic reports.", true)
-            }
-            item {
-                PlanCard("Business Pro", "USD 7.99 / mo (planned)", "Advanced inventory, invoices, quotations, detailed reports, and supplier management.", false)
-            }
-            item {
-                PlanCard("Business Premium", "USD 19.99 / mo (planned)", "Multi-branch capabilities, advanced staff permissions, and deeper analytics.", false)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlanCard(name: String, price: String, desc: String, current: Boolean) {
-    VendraCard {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-            if (current) StatusPill("Current")
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(price, style = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.colorScheme.primary))
-        Spacer(Modifier.height(6.dp))
-        Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

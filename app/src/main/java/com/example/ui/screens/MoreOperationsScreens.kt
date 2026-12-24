@@ -179,23 +179,53 @@ fun ProductsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InventoryScreen(
     ui: VendraUiState,
     onBack: () -> Unit,
     onAdjustStock: (String, Int, String, String) -> Unit,
+    showBackButton: Boolean = true,
+    onOpenProducts: (() -> Unit)? = null,
+    onOpenImport: (() -> Unit)? = null,
 ) {
-    BackHandler(onBack = onBack)
+    if (showBackButton) {
+        BackHandler(onBack = onBack)
+    }
     val ws = ui.activeWorkspace ?: return
     val stocked = ui.products.filter { !it.isArchived && !it.isService }
     val productMap = remember(ui.products) { ui.products.associateBy { it.id } }
     var adjustTarget by remember { mutableStateOf<ProductEntity?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        SubScreenHeader("Inventory & Movements", onBack)
+        if (showBackButton) {
+            SubScreenHeader("Inventory & Movements", onBack)
+        } else {
+            TopAppBar(
+                title = { Text("Inventory", style = MaterialTheme.typography.headlineMedium) },
+                actions = {
+                    if (onOpenImport != null) {
+                        IconButton(onClick = onOpenImport) {
+                            Icon(Icons.Rounded.UploadFile, contentDescription = "Import CSV or JSON")
+                        }
+                    }
+                    if (onOpenProducts != null) {
+                        FilledTonalButton(
+                            onClick = onOpenProducts,
+                            modifier = Modifier.padding(end = 12.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Items")
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {

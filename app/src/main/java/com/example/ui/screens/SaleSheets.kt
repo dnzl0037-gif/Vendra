@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.DateFormatter
 import com.example.core.MoneyFormatter
+import com.example.core.PricingEngine
 import com.example.data.local.*
 import com.example.data.repository.CartItemDraft
 import com.example.data.repository.PaymentAllocationDraft
@@ -33,7 +35,7 @@ import com.example.ui.theme.TabularAmountStyle
 fun RecordSaleSheet(
     ui: VendraUiState,
     onDismiss: () -> Unit,
-    onSubmit: (CustomerEntity?, List<CartItemDraft>, Long, List<PaymentAllocationDraft>, String) -> Unit,
+    onSubmit: (CustomerEntity?, List<CartItemDraft>, Int, List<PaymentAllocationDraft>, String) -> Unit,
 ) {
     val ws = ui.activeWorkspace ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -44,20 +46,27 @@ fun RecordSaleSheet(
     var customerMenu by remember { mutableStateOf(false) }
     var productMenu by remember { mutableStateOf(false) }
     var showCustomItemDialog by remember { mutableStateOf(false) }
-    var discountText by remember { mutableStateOf("") }
+    var discountPercentText by remember { mutableStateOf("") }
+    var itemDiscountEditIndex by remember { mutableStateOf<Int?>(null) }
     var notes by remember { mutableStateOf("") }
 
     // Split payments support (e.g., USD 60 EcoCash + USD 40 Cash)
     var splitAllocations by remember { mutableStateOf(listOf(PaymentMethod.CASH to "")) }
     var autoFillFull by remember { mutableStateOf(true) }
 
-    val subtotal = cart.sumOf { it.unitPriceMinor * it.quantity }
-    val discountMinor = (MoneyFormatter.parseToMinorUnits(discountText) ?: 0L).coerceIn(0L, subtotal)
-    val taxable = subtotal - discountMinor
-    val taxMinor = if (ws.taxEnabled && ws.taxRateBasisPoints > 0) {
-        (taxable.toBigInteger() * ws.taxRateBasisPoints.toBigInteger() / 10_000.toBigInteger()).toLong()
-    } else 0L
-    val total = taxable + taxMinor
+    val orderDiscountBps = PricingEngine.parsePercentToBps(discountPercentText)
+    val pricing = remember(cart, orderDiscountBps, ws.taxEnabled, ws.taxRateBasisPoints) {
+        PricingEngine.computeCart(
+            lines = cart.map { Triple(it.unitPriceMinor, it.quantity, it.discountPercentBps) },
+            orderDiscountPercentBps = orderDiscountBps,
+            taxEnabled = ws.taxEnabled,
+            taxRateBasisPoints = ws.taxRateBasisPoints,
+        )
+    }
+    val subtotal = pricing.grossSubtotalMinor
+    val discountMinor = pricing.totalDiscountMinor
+    val taxMinor = pricing.taxMinor
+    val total = pricing.totalMinor
 
     val effectivePayments = remember(splitAllocations, autoFillFull, total) {
         if (autoFillFull && splitAllocations.size == 1 && total > 0L) {
@@ -180,8 +189,28 @@ fun RecordSaleSheet(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
+                                    val lp = PricingEngine.computeLine(item.unitPriceMinor, item.quantity, item.discountPercentBps)
                                     Text(item.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-                                    Text(MoneyFormatter.format(item.unitPriceMinor, ws.baseCurrency), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        buildString {
+                                            append(MoneyFormatter.format(item.unitPriceMinor, ws.baseCurrency))
+                                            if (item.discountPercentBps > 0) {
+                                                append(" • -${MoneyFormatter.formatPercentBasisPoints(item.discountPercentBps)} (-${MoneyFormatter.format(lp.discountMinor, ws.baseCurrency)})")
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (item.discountPercentBps > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    TextButton(
+                                        onClick = { itemDiscountEditIndex = idx },
+                                        contentPadding = PaddingValues(0.dp),
+                                        modifier = Modifier.heightIn(min = 36.dp),
+                                    ) {
+                                        Text(
+                                            if (item.discountPercentBps > 0) "Edit item %" else "+ Item discount %",
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
                                 }
                                 IconButton(
                                     onClick = {
@@ -203,14 +232,21 @@ fun RecordSaleSheet(
                 }
             }
 
-            // Discount & Totals
+            // Transaction-level Percentage Discount & Totals
             OutlinedTextField(
-                value = discountText,
-                onValueChange = { discountText = it },
-                label = { Text("Discount (${ws.baseCurrency})") },
+                value = discountPercentText,
+                onValueChange = { discountPercentText = it },
+                label = { Text("Whole-sale discount (%)") },
+                supportingText = {
+                    if (orderDiscountBps > 0) {
+                        Text("${MoneyFormatter.formatPercentBasisPoints(orderDiscountBps)} off = -${MoneyFormatter.format(pricing.orderDiscountMinor, ws.baseCurrency)}")
+                    } else {
+                        Text("Enter a percentage (e.g. 15 for 15% off).")
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("sale_discount_percent"),
             )
 
             Surface(
@@ -219,7 +255,15 @@ fun RecordSaleSheet(
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SummaryRow("Subtotal", MoneyFormatter.format(subtotal, ws.baseCurrency))
-                    if (discountMinor > 0L) SummaryRow("Discount", "-${MoneyFormatter.format(discountMinor, ws.baseCurrency)}")
+                    if (pricing.itemDiscountTotalMinor > 0L) {
+                        SummaryRow("Item discounts", "-${MoneyFormatter.format(pricing.itemDiscountTotalMinor, ws.baseCurrency)}")
+                    }
+                    if (pricing.orderDiscountMinor > 0L) {
+                        SummaryRow(
+                            "Sale discount (${MoneyFormatter.formatPercentBasisPoints(orderDiscountBps)})",
+                            "-${MoneyFormatter.format(pricing.orderDiscountMinor, ws.baseCurrency)}",
+                        )
+                    }
                     if (taxMinor > 0L) SummaryRow("${ws.taxLabel} (${MoneyFormatter.formatPercentBasisPoints(ws.taxRateBasisPoints)})", MoneyFormatter.format(taxMinor, ws.baseCurrency))
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -336,13 +380,59 @@ fun RecordSaleSheet(
             )
 
             Button(
-                onClick = { onSubmit(selectedCustomer, cart, discountMinor, effectivePayments, notes) },
+                onClick = { onSubmit(selectedCustomer, cart, orderDiscountBps, effectivePayments, notes) },
                 enabled = cart.isNotEmpty() && !ui.isBusy,
                 modifier = Modifier.fillMaxWidth().height(50.dp).testTag("save_sale_button"),
                 shape = RoundedCornerShape(14.dp),
             ) {
                 Text("Save Sale • ${MoneyFormatter.format(total, ws.baseCurrency)}")
             }
+        }
+    }
+
+    itemDiscountEditIndex?.let { editIdx ->
+        val current = cart.getOrNull(editIdx)
+        if (current != null) {
+            var pctText by remember(editIdx) {
+                mutableStateOf(
+                    if (current.discountPercentBps > 0) {
+                        MoneyFormatter.formatPercentBasisPoints(current.discountPercentBps).removeSuffix("%")
+                    } else ""
+                )
+            }
+            val parsedBps = PricingEngine.parsePercentToBps(pctText)
+            val previewLine = PricingEngine.computeLine(current.unitPriceMinor, current.quantity, parsedBps)
+            AlertDialog(
+                onDismissRequest = { itemDiscountEditIndex = null },
+                title = { Text("Discount: ${current.name}") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = pctText,
+                            onValueChange = { pctText = it },
+                            label = { Text("Discount %") },
+                            supportingText = {
+                                Text("Reduction: -${MoneyFormatter.format(previewLine.discountMinor, ws.baseCurrency)} • Net: ${MoneyFormatter.format(previewLine.netMinor, ws.baseCurrency)}")
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        cart = cart.toMutableList().apply {
+                            set(editIdx, current.copy(discountPercentBps = parsedBps))
+                        }
+                        itemDiscountEditIndex = null
+                    }) { Text("Apply") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { itemDiscountEditIndex = null }) { Text("Cancel") }
+                },
+            )
+        } else {
+            itemDiscountEditIndex = null
         }
     }
 
@@ -483,7 +573,7 @@ fun SaleDetailSheet(
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 ) {
-                    Icon(Icons.Rounded.Undo, null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.Undo, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Refund Sale & Restore Stock")
                 }

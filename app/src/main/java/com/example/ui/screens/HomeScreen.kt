@@ -26,6 +26,7 @@ import com.example.core.DateFormatter
 import com.example.core.MoneyFormatter
 import com.example.data.local.SaleEntity
 import com.example.data.local.WorkspaceEntity
+import com.example.ui.DashboardPeriod
 import com.example.ui.MoreSubScreen
 import com.example.ui.VendraUiState
 import com.example.ui.components.*
@@ -37,16 +38,23 @@ import com.example.ui.theme.VendraThemeExtras
 fun HomeScreen(
     ui: VendraUiState,
     onSwitchWorkspace: (WorkspaceEntity) -> Unit,
+    onSelectPeriod: (DashboardPeriod) -> Unit,
     onOpenRecordSale: () -> Unit,
     onOpenSale: (String) -> Unit,
     onNavigateMore: (MoreSubScreen) -> Unit,
     onOpenActivity: () -> Unit,
+    onOpenInventoryTab: () -> Unit,
 ) {
     val ws = ui.activeWorkspace ?: return
     val ext = VendraThemeExtras.colors
     var wsMenuExpanded by remember { mutableStateOf(false) }
 
-    val convertedToday = MoneyFormatter.convertMinor(ui.dashboard.todayRevenueMinor, ws.exchangeRateMicros)
+    val period = ui.dashboardPeriod
+    val periodRevenue = ui.dashboard.periodRevenueMinor
+    val periodSalesCount = ui.dashboard.periodSalesCount
+    val periodExpenses = ui.dashboard.periodExpensesMinor
+    val periodProfit = ui.dashboard.periodEstimatedProfitMinor
+    val convertedPeriod = MoneyFormatter.convertMinor(periodRevenue, ws.exchangeRateMicros)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -127,6 +135,22 @@ fun HomeScreen(
             }
         }
 
+        // Real SQLite-backed Period Filter
+        item {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                DashboardPeriod.entries.forEachIndexed { idx, p ->
+                    SegmentedButton(
+                        selected = period == p,
+                        onClick = { onSelectPeriod(p) },
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = DashboardPeriod.entries.size),
+                        modifier = Modifier.testTag("home_period_${p.name.lowercase()}"),
+                    ) {
+                        Text(p.label, maxLines = 1)
+                    }
+                }
+            }
+        }
+
         // Hero Revenue Card
         item {
             Surface(
@@ -147,7 +171,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "Today's Revenue",
+                                text = period.revenueHeading,
                                 style = MaterialTheme.typography.labelLarge.copy(color = ext.onHeroMuted),
                             )
                             Surface(
@@ -155,7 +179,7 @@ fun HomeScreen(
                                 color = Color.White.copy(alpha = 0.14f),
                             ) {
                                 Text(
-                                    text = "${ui.dashboard.todaySalesCount} sale${if (ui.dashboard.todaySalesCount == 1) "" else "s"}",
+                                    text = "$periodSalesCount sale${if (periodSalesCount == 1) "" else "s"}",
                                     style = MaterialTheme.typography.labelSmall.copy(color = Color.White),
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
@@ -163,13 +187,13 @@ fun HomeScreen(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = MoneyFormatter.format(ui.dashboard.todayRevenueMinor, ws.baseCurrency),
+                            text = MoneyFormatter.format(periodRevenue, ws.baseCurrency),
                             style = MaterialTheme.typography.displaySmall.copy(color = ext.onHero),
                         )
                         if (ws.secondaryCurrency.isNotBlank() && ws.exchangeRateMicros > 0L) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "≈ ${MoneyFormatter.format(convertedToday, ws.secondaryCurrency)}  @ 1:${MoneyFormatter.formatExchangeRate(ws.exchangeRateMicros)}",
+                                text = "≈ ${MoneyFormatter.format(convertedPeriod, ws.secondaryCurrency)}  @ 1:${MoneyFormatter.formatExchangeRate(ws.exchangeRateMicros)}",
                                 style = MaterialTheme.typography.bodySmall.copy(color = ext.onHeroMuted),
                             )
                         }
@@ -180,12 +204,12 @@ fun HomeScreen(
                         ) {
                             HeroSubStat(
                                 label = "Est. Profit",
-                                value = MoneyFormatter.format(ui.dashboard.todayEstimatedProfitMinor, ws.baseCurrency),
+                                value = MoneyFormatter.format(periodProfit, ws.baseCurrency),
                                 modifier = Modifier.weight(1f),
                             )
                             HeroSubStat(
                                 label = "Expenses",
-                                value = MoneyFormatter.format(ui.dashboard.todayExpensesMinor, ws.baseCurrency),
+                                value = MoneyFormatter.format(periodExpenses, ws.baseCurrency),
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -219,7 +243,7 @@ fun HomeScreen(
                 }
                 VendraCard(
                     modifier = Modifier.weight(1f),
-                    onClick = { onNavigateMore(MoreSubScreen.Inventory) },
+                    onClick = onOpenInventoryTab,
                     contentPadding = PaddingValues(14.dp),
                 ) {
                     Icon(
@@ -254,11 +278,11 @@ fun HomeScreen(
                     QuickActionTile("Expense", Icons.Rounded.Receipt, Modifier.weight(1f).testTag("quick_expense")) {
                         onNavigateMore(MoreSubScreen.Expenses)
                     }
-                    QuickActionTile("Invoice", Icons.Rounded.Description, Modifier.weight(1f).testTag("quick_invoice")) {
-                        onNavigateMore(MoreSubScreen.Invoices)
+                    QuickActionTile("Import", Icons.Rounded.UploadFile, Modifier.weight(1f).testTag("quick_import")) {
+                        onNavigateMore(MoreSubScreen.FileImport)
                     }
-                    QuickActionTile("Stock", Icons.Rounded.Inventory, Modifier.weight(1f).testTag("quick_stock")) {
-                        onNavigateMore(MoreSubScreen.Inventory)
+                    QuickActionTile("Insights", Icons.Rounded.Insights, Modifier.weight(1f).testTag("quick_insights")) {
+                        onNavigateMore(MoreSubScreen.Insights)
                     }
                 }
             }
@@ -272,7 +296,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.large)
-                        .clickable { onNavigateMore(MoreSubScreen.Inventory) },
+                        .clickable { onOpenInventoryTab() },
                     shape = MaterialTheme.shapes.large,
                     color = ext.warningContainer,
                 ) {
@@ -330,7 +354,7 @@ fun HomeScreen(
         // Calculation Transparency Footer
         item {
             Text(
-                text = "Est. Profit = Today's revenue minus recorded item cost and today's expenses (excludes unrecorded overheads & taxes). All records are stored locally on this device.",
+                text = "Est. Profit = ${period.label} revenue minus recorded item costs and expenses. Records stay private on this device.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),

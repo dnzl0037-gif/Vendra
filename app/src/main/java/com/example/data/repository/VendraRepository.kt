@@ -17,6 +17,7 @@ data class CartItemDraft(
     val unitPriceMinor: Long,
     val unitCostMinor: Long = 0L,
     val isService: Boolean = false,
+    val discountPercentBps: Int = 0,
 )
 
 data class PaymentAllocationDraft(
@@ -60,6 +61,7 @@ class VendraRepository(
     fun observeInvoices(workspaceId: String): Flow<List<InvoiceEntity>> = dao.observeInvoices(workspaceId)
 
     suspend fun getAccountById(id: String): AccountEntity? = dao.getAccountById(id)
+    suspend fun getAccountByEmail(email: String): AccountEntity? = dao.getAccountByEmail(email.trim().lowercase())
     suspend fun getWorkspaceById(id: String): WorkspaceEntity? = dao.getWorkspaceById(id)
     suspend fun getSaleLineItems(saleId: String): List<SaleLineItemEntity> = dao.getSaleLineItems(saleId)
     suspend fun getPaymentsForSale(saleId: String): List<PaymentEntity> = dao.getPaymentsForSale(saleId)
@@ -439,6 +441,132 @@ class VendraRepository(
         dao.deleteStaffById(id)
     }
 
+    suspend fun importFromPreview(
+        workspace: WorkspaceEntity,
+        preview: com.example.importer.ImportPreviewResult,
+        skipDuplicates: Boolean,
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val now = System.currentTimeMillis()
+            var imported = 0
+            db.withTransaction {
+                when (preview.targetType) {
+                    com.example.importer.ImportTargetType.PRODUCTS -> {
+                        for (row in preview.products) {
+                            if (skipDuplicates && row.isDuplicate) continue
+                            val product = ProductEntity(
+                                id = newId(),
+                                workspaceId = workspace.id,
+                                name = row.name,
+                                sku = row.sku,
+                                category = row.category,
+                                unit = row.unit,
+                                priceMinor = row.priceMinor,
+                                costMinor = row.costMinor,
+                                currency = workspace.baseCurrency,
+                                stockQty = if (row.isService) 0 else row.stockQty,
+                                lowStockThreshold = row.lowStockThreshold,
+                                isService = row.isService,
+                                createdAtUtc = now,
+                            )
+                            dao.upsertProduct(product)
+                            if (!product.isService && product.stockQty > 0) {
+                                dao.insertInventoryMovement(
+                                    InventoryMovementEntity(
+                                        id = newId(),
+                                        workspaceId = workspace.id,
+                                        productId = product.id,
+                                        deltaQty = product.stockQty,
+                                        reason = MovementReason.INITIAL,
+                                        note = "File import",
+                                        createdAtUtc = now,
+                                    )
+                                )
+                            }
+                            imported++
+                        }
+                    }
+                    com.example.importer.ImportTargetType.CUSTOMERS -> {
+                        for (row in preview.customers) {
+                            if (skipDuplicates && row.isDuplicate) continue
+                            dao.upsertCustomer(
+                                CustomerEntity(
+                                    id = newId(),
+                                    workspaceId = workspace.id,
+                                    name = row.name,
+                                    phone = row.phone,
+                                    email = row.email,
+                                    notes = row.notes,
+                                    createdAtUtc = now,
+                                )
+                            )
+                            imported++
+                        }
+                    }
+                    com.example.importer.ImportTargetType.SUPPLIERS -> {
+                        for (row in preview.suppliers) {
+                            if (skipDuplicates && row.isDuplicate) continue
+                            dao.upsertSupplier(
+                                SupplierEntity(
+                                    id = newId(),
+                                    workspaceId = workspace.id,
+                                    name = row.name,
+                                    phone = row.phone,
+                                    email = row.email,
+                                    notes = row.notes,
+                                    createdAtUtc = now,
+                                )
+                            )
+                            imported++
+                        }
+                    }
+                }
+            }
+            imported
+        }
+    }
+
+    suspend fun recordSaleWithPercentDiscounts(
+        workspace: WorkspaceEntity,
+        customer: CustomerEntity?,
+        items: List<CartItemDraft>,
+        orderDiscountPercentBps: Int,
+        payments: List<PaymentAllocationDraft>,
+        notes: String,
+    ): Result<SaleEntity> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(items.isNotEmpty()) { "Add at least one product or service." }
+            val priced = com.example.core.PricingEngine.computeCart(
+                lines = items.map { Triple(it.unitPriceMinor, it.quantity, it.discountPercentBps) },
+                orderDiscountPercentBps = orderDiscountPercentBps,
+                taxEnabled = workspace.taxEnabled,
+                taxRateBasisPoints = workspace.taxRateBasisPoints,
+            )
+            val pctNote = buildString {
+                if (orderDiscountPercentBps > 0) {
+                    append("Order discount: ")
+                    append(com.example.core.MoneyFormatter.formatPercentBasisPoints(orderDiscountPercentBps))
+                    append(" (-")
+                    append(com.example.core.MoneyFormatter.format(priced.orderDiscountMinor, workspace.baseCurrency))
+                    append(")")
+                }
+                if (notes.isNotBlank()) {
+                    if (isNotEmpty()) append(" • ")
+                    append(notes.trim())
+                }
+            }
+            recordSaleInternal(
+                workspace = workspace,
+                customer = customer,
+                items = items,
+                discountMinor = priced.totalDiscountMinor,
+                payments = payments,
+                notes = pctNote,
+                useItemLineDiscounts = true,
+            )
+        }
+    }
+
     // --- Transactional Sales, Payments & Stock Deduction ---
     suspend fun recordSale(
         workspace: WorkspaceEntity,
@@ -449,24 +577,37 @@ class VendraRepository(
         notes: String,
     ): Result<SaleEntity> = withContext(Dispatchers.IO) {
         runCatching {
-            require(items.isNotEmpty()) { "Add at least one product or service." }
-            val now = System.currentTimeMillis()
-            val subtotal = items.sumOf { it.unitPriceMinor * it.quantity }
-            val safeDiscount = discountMinor.coerceIn(0L, subtotal)
-            val taxable = subtotal - safeDiscount
-            val taxMinor = if (workspace.taxEnabled && workspace.taxRateBasisPoints > 0) {
-                (taxable.toBigInteger() * workspace.taxRateBasisPoints.toBigInteger() / 10_000.toBigInteger()).toLong()
-            } else 0L
-            val total = taxable + taxMinor
-            val validPayments = payments.filter { it.amountMinor > 0L }
-            val paidMinor = validPayments.sumOf { it.amountMinor }.coerceAtMost(total)
-            val status = when {
-                paidMinor >= total && total > 0L -> SaleStatus.PAID
-                paidMinor > 0L -> SaleStatus.PARTIAL
-                else -> SaleStatus.UNPAID
-            }
+            recordSaleInternal(workspace, customer, items, discountMinor, payments, notes, useItemLineDiscounts = false)
+        }
+    }
 
-            db.withTransaction {
+    private suspend fun recordSaleInternal(
+        workspace: WorkspaceEntity,
+        customer: CustomerEntity?,
+        items: List<CartItemDraft>,
+        discountMinor: Long,
+        payments: List<PaymentAllocationDraft>,
+        notes: String,
+        useItemLineDiscounts: Boolean,
+    ): SaleEntity {
+        require(items.isNotEmpty()) { "Add at least one product or service." }
+        val now = System.currentTimeMillis()
+        val subtotal = items.sumOf { it.unitPriceMinor * it.quantity }
+        val safeDiscount = discountMinor.coerceIn(0L, subtotal)
+        val taxable = subtotal - safeDiscount
+        val taxMinor = if (workspace.taxEnabled && workspace.taxRateBasisPoints > 0) {
+            com.example.core.PricingEngine.applyPercentBps(taxable, workspace.taxRateBasisPoints)
+        } else 0L
+        val total = taxable + taxMinor
+        val validPayments = payments.filter { it.amountMinor > 0L }
+        val paidMinor = validPayments.sumOf { it.amountMinor }.coerceAtMost(total)
+        val status = when {
+            paidMinor >= total && total > 0L -> SaleStatus.PAID
+            paidMinor > 0L -> SaleStatus.PARTIAL
+            else -> SaleStatus.UNPAID
+        }
+
+        return db.withTransaction {
                 val freshWs = dao.getWorkspaceById(workspace.id) ?: workspace
                 val receiptNo = "VND-${freshWs.nextSaleNumber}"
                 val saleId = newId()
@@ -490,6 +631,11 @@ class VendraRepository(
                 dao.updateNextSaleNumber(freshWs.id, freshWs.nextSaleNumber + 1)
 
                 val lineEntities = items.map { draft ->
+                    val netLine = if (useItemLineDiscounts) {
+                        com.example.core.PricingEngine.computeLine(draft.unitPriceMinor, draft.quantity, draft.discountPercentBps).netMinor
+                    } else {
+                        draft.unitPriceMinor * draft.quantity
+                    }
                     SaleLineItemEntity(
                         id = newId(),
                         saleId = saleId,
@@ -498,7 +644,7 @@ class VendraRepository(
                         quantity = draft.quantity,
                         unitPriceMinor = draft.unitPriceMinor,
                         unitCostMinor = draft.unitCostMinor,
-                        lineTotalMinor = draft.unitPriceMinor * draft.quantity,
+                        lineTotalMinor = netLine,
                         isService = draft.isService,
                     )
                 }
@@ -539,7 +685,6 @@ class VendraRepository(
                 }
                 sale
             }
-        }
     }
 
     suspend fun addPaymentToSale(

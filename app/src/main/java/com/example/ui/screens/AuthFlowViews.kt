@@ -473,3 +473,145 @@ private fun ChecklistStep(number: String, text: String) {
         Text(text = text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+@Composable
+fun AcceptPoliciesView(
+    email: String,
+    displayName: String,
+    isBusy: Boolean,
+    errorMessage: String?,
+    onOpenDocument: (com.example.legal.LegalDocumentType) -> Unit,
+    onAcceptAndContinue: (Boolean, Boolean) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var acceptedTerms by remember { mutableStateOf(false) }
+    var acceptedPrivacy by remember { mutableStateOf(false) }
+    val canContinue = acceptedTerms && acceptedPrivacy && !isBusy
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (errorMessage != null) AuthBanner(errorMessage, isError = true)
+
+        VendraCard(contentPadding = PaddingValues(22.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AuthFeatureIconBadge(
+                        icon = Icons.Rounded.VerifiedUser,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Text(
+                    text = "Welcome to VENDRA",
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = if (displayName.isNotBlank()) {
+                        "Hi $displayName, before we create your workspace for $email, please review and accept our Terms and Privacy Policy."
+                    } else {
+                        "Before we create your workspace for $email, please review and accept our Terms and Privacy Policy."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+
+                HorizontalDivider()
+
+                PolicyConsentRow(
+                    checked = acceptedTerms,
+                    onCheckedChange = { acceptedTerms = it },
+                    labelPrefix = "I agree to the ",
+                    linkLabel = "Terms and Conditions",
+                    checkboxTag = "google_accept_terms_checkbox",
+                    onOpenLink = { onOpenDocument(com.example.legal.LegalDocumentType.TERMS) },
+                )
+                PolicyConsentRow(
+                    checked = acceptedPrivacy,
+                    onCheckedChange = { acceptedPrivacy = it },
+                    labelPrefix = "I have read and accept the ",
+                    linkLabel = "Privacy Policy",
+                    checkboxTag = "google_accept_privacy_checkbox",
+                    onOpenLink = { onOpenDocument(com.example.legal.LegalDocumentType.PRIVACY) },
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Button(
+                    onClick = { onAcceptAndContinue(acceptedTerms, acceptedPrivacy) },
+                    enabled = canContinue,
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("google_accept_policies_button"),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    } else {
+                        Text("Accept & Create Workspace")
+                    }
+                }
+                TextButton(
+                    onClick = onCancel,
+                    enabled = !isBusy,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp).testTag("google_cancel_policies_button"),
+                ) {
+                    Text("Cancel")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PolicyConsentRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    labelPrefix: String,
+    linkLabel: String,
+    checkboxTag: String,
+    onOpenLink: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.minimumInteractiveComponentSize().testTag(checkboxTag),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = labelPrefix,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = onOpenLink,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier.heightIn(min = 36.dp),
+                ) {
+                    Text(
+                        text = linkLabel,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+

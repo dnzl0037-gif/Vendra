@@ -210,6 +210,36 @@ class SecureSessionStore(context: Context) {
         get() = prefs.getString(KEY_THEME_MODE, "LIGHT") ?: "LIGHT"
         set(value) = prefs.edit().putString(KEY_THEME_MODE, value).apply()
 
+    fun saveLegalConsent(record: com.example.legal.LegalConsentRecord) {
+        val emailKey = record.accountEmail.trim().lowercase()
+        val map = runCatching {
+            val existing = getDecrypted(KEY_LEGAL_CONSENTS)
+            if (existing.isNullOrBlank()) org.json.JSONObject() else org.json.JSONObject(existing)
+        }.getOrElse { org.json.JSONObject() }
+        map.put(emailKey, org.json.JSONObject(record.toJson()))
+        putEncrypted(KEY_LEGAL_CONSENTS, map.toString())
+    }
+
+    fun getLegalConsent(email: String): com.example.legal.LegalConsentRecord? {
+        val emailKey = email.trim().lowercase()
+        if (emailKey.isBlank()) return null
+        return runCatching {
+            val raw = getDecrypted(KEY_LEGAL_CONSENTS) ?: return null
+            val map = org.json.JSONObject(raw)
+            val entry = map.optJSONObject(emailKey) ?: return null
+            com.example.legal.LegalConsentRecord.fromJson(entry.toString())
+        }.getOrNull()
+    }
+
+    fun hasAcceptedLatestPolicies(
+        email: String,
+        termsVersion: String = com.example.legal.LegalPolicies.TERMS_VERSION,
+        privacyVersion: String = com.example.legal.LegalPolicies.PRIVACY_VERSION,
+    ): Boolean {
+        val rec = getLegalConsent(email) ?: return false
+        return rec.accepted && rec.termsVersion == termsVersion && rec.privacyVersion == privacyVersion
+    }
+
     var hasSeenIntroReveal: Boolean
         get() = prefs.getBoolean(KEY_SEEN_INTRO, false)
         set(value) = prefs.edit().putBoolean(KEY_SEEN_INTRO, value).apply()
@@ -303,6 +333,7 @@ class SecureSessionStore(context: Context) {
         private const val KEY_RECOVERY_ACCESS_TOKEN = "enc_recovery_access_token"
         private const val KEY_RESEND_COOLDOWN_UNTIL = "enc_resend_cooldown_until"
         private const val KEY_CONSUMED_CALLBACK_HASHES = "enc_consumed_cb_hashes"
+        private const val KEY_LEGAL_CONSENTS = "enc_legal_consents"
         private const val KEY_PKCE_VERIFIER = "enc_pkce_verifier"
         private const val KEY_OAUTH_STATE = "enc_oauth_state"
         private const val KEY_PENDING_AUTH_FLOW = "enc_pending_auth_flow"

@@ -1,0 +1,1078 @@
+VENDRA — ULTIMATE MASTER RENOVATION PROMPT
+
+Complete Product Transformation | Premium Android Business Operating System
+
+YOUR MISSION
+
+You are acting as a senior product designer, principal Android engineer, software architect, UX researcher, security engineer and quality assurance team.
+
+Your assignment is to completely renovate the existing VENDRA application into an exceptionally polished, powerful, reliable and commercially attractive business-management platform.
+
+This is an existing application, not a new project.
+
+You must inspect the existing source code, understand its architecture, identify incomplete features, repair weaknesses and improve the entire application.
+
+Do not simply change colours, add animations or generate a new dashboard.
+
+Transform the actual product.
+
+The finished application should feel like software developed by an experienced professional product team with exceptional attention to detail.
+
+The central design philosophy:
+
+Simple outside. Powerful inside.
+
+Every feature must have a purpose. Every screen must feel intentional. Every interaction must be smooth. Every displayed figure must be trustworthy.
+
+---
+
+PART 1 — PRODUCT IDENTITY
+
+Brand
+
+Name: VENDRA
+
+Tagline: Clarity in every transaction.
+
+Brand personality:
+
+- Professional.
+- Intelligent.
+- Dependable.
+- Modern.
+- Premium.
+- Efficient.
+- Approachable.
+
+Visual identity: Arctic & Cobalt.
+
+Use:
+
+- Clean Arctic-inspired light surfaces.
+- Carefully selected cobalt-blue accents.
+- Sophisticated neutral colours.
+- Excellent typography.
+- Consistent spacing.
+- Subtle borders and shadows.
+- Carefully designed icons.
+- Optional dark mode.
+
+The application must look like a premium financial and business-management product.
+
+Avoid:
+
+- Generic AI dashboard designs.
+- Excessive gradients.
+- Random colourful cards.
+- Unnecessary glassmorphism.
+- Excessive rounded rectangles.
+- Emoji used as interface icons.
+- Giant headings wasting screen space.
+- Repeated descriptions under every menu option.
+- Unnecessary decorative elements.
+- Artificial-looking charts.
+- Fake statistics.
+- Placeholder buttons.
+- Unfinished screens disguised as functional features.
+
+Do not copy another company's interface. Study the quality and usability of established products, but establish VENDRA's own identity.
+
+---
+
+PART 2 — FIRST INSPECT, THEN RENOVATE
+
+Before modifying anything:
+
+1. Inspect the complete existing project.
+2. Identify the current application architecture.
+3. Inspect all screens, navigation, components and data models.
+4. Identify working authentication and verification.
+5. Identify existing database structures and local storage.
+6. Inspect every existing feature.
+7. Find incomplete functionality, broken navigation, duplicate logic and performance problems.
+8. Identify existing dependencies and their compatibility.
+9. Create an implementation plan.
+10. Renovate the existing application without unnecessarily destroying working functionality.
+
+Do not replace working features just because you prefer a different implementation.
+
+Do not invent completed functionality.
+
+Do not delete existing user data or database structures without a migration and recovery strategy.
+
+Preserve the working email authentication and verification system.
+
+---
+
+PART 3 — TECHNICAL ARCHITECTURE
+
+Maintain the existing native Android architecture.
+
+Required technology direction:
+
+- Kotlin.
+- Jetpack Compose.
+- Material 3 where appropriate, with a custom VENDRA design system.
+- Room/SQLite for primary business records.
+- Android Keystore-backed encryption.
+- Supabase Authentication for account authentication.
+- GitHub as the source of truth.
+- GitHub Actions for automated builds and tests.
+
+Local-first architecture
+
+VENDRA must operate primarily on the device.
+
+Keep business records locally:
+
+- Sales.
+- Transactions.
+- Products.
+- Inventory.
+- Customers.
+- Suppliers.
+- Expenses.
+- Invoices.
+- Quotations.
+- Purchase records.
+- Business documents.
+- Reports.
+
+Supabase should handle authentication and only the minimal account information necessary.
+
+Do not silently introduce automatic cloud synchronisation, cloud business-data storage or third-party transmission of private business records.
+
+Use secure backup and restore mechanisms controlled by the user.
+
+Multiple businesses must have separate workspaces and separate records.
+
+One account must be able to manage multiple businesses.
+
+Logging out must not unexpectedly erase locally stored business records.
+
+Never hardcode secrets or expose credentials in the application, GitHub or logs.
+
+Do not introduce unnecessary architecture changes.
+
+---
+
+PART 4 — COMPLETE VENDRA EXPERIENCE
+
+VENDRA should become a complete business operating system for small and medium-sized businesses.
+
+Support:
+
+- Retail shops.
+- Clothing stores.
+- Restaurants.
+- Grocery stores.
+- Hardware businesses.
+- Electronics shops.
+- Salons and beauty businesses.
+- Freelancers.
+- Consultants.
+- Service providers.
+- Wholesalers.
+- Distributors.
+- Small manufacturers.
+- Other custom business types.
+
+Do not force every industry into one rigid workflow.
+
+Use configurable modules, templates and business-specific experiences.
+
+Main navigation
+
+Create a clean, consistent navigation structure.
+
+Suggested primary destinations:
+
+1. Home.
+2. Sales.
+3. Inventory.
+4. Customers.
+5. More.
+
+The More section should contain concise menu items with appropriate icons.
+
+It can provide access to:
+
+- Purchases.
+- Expenses.
+- Invoices.
+- Quotations.
+- Suppliers.
+- Reports.
+- Documents.
+- Staff.
+- Integrations.
+- Settings.
+
+Do not overcrowd the primary navigation.
+
+Do not put long explanatory paragraphs under every menu option.
+
+Use progressive disclosure: show essential actions first and advanced functionality when requested.
+
+---
+
+PART 5 — PROFESSIONAL DASHBOARD
+
+Create a useful business overview, not a decorative statistics page.
+
+The dashboard should show relevant information such as:
+
+- Today's sales.
+- Outstanding payments.
+- Expenses.
+- Estimated profit.
+- Inventory alerts.
+- Recent transactions.
+- Upcoming activities.
+- Important business trends.
+
+Allow users to choose which dashboard sections they want to see.
+
+Provide:
+
+- Useful date filters.
+- Daily, weekly and monthly views.
+- Business switching.
+- Quick actions.
+- Meaningful charts.
+- Clear financial summaries.
+
+Charts must use actual database records.
+
+Do not fabricate data.
+
+When no records exist, display a useful empty state and explain the next action briefly.
+
+The dashboard should be responsive and work beautifully on small Android screens.
+
+---
+
+PART 6 — SALES AND TRANSACTIONS
+
+Build a dependable transaction system.
+
+Support:
+
+- Product sales.
+- Service sales.
+- Custom line items.
+- Quantities.
+- Item-level discounts.
+- Whole-sale discounts.
+- Taxes.
+- Customers and walk-in sales.
+- Multiple payment methods.
+- Partial payments.
+- Credit sales.
+- Outstanding balances.
+- Refunds.
+- Reversals.
+- Receipts.
+
+Payment methods should include configurable options such as:
+
+- Cash.
+- EcoCash.
+- Bank transfer.
+- Card.
+- Other.
+
+These are payment-recording methods. VENDRA must not require its own merchant account to record them.
+
+Split payments
+
+A single transaction must support multiple payment methods.
+
+Example:
+
+A $100 sale can be paid using:
+
+- $60 EcoCash.
+- $40 cash.
+
+The application must correctly calculate paid amounts and remaining balances.
+
+Discounts
+
+Discounts must be entered as percentages.
+
+For example:
+
+Original amount: $100.
+
+Discount: 15%.
+
+Calculated reduction: $15.
+
+Final amount: $85.
+
+Support both item-level and transaction-level discounts.
+
+Use decimal-safe monetary calculations.
+
+Display both the percentage and calculated monetary reduction.
+
+Support permissions, discount limits and approval rules where applicable.
+
+Transaction reliability
+
+- Use unique transaction references.
+- Prevent accidental duplicate submissions.
+- Maintain transaction history.
+- Preserve original values during corrections.
+- Record refunds and reversals transparently.
+- Maintain reliable financial calculations.
+
+---
+
+PART 7 — INVENTORY MANAGEMENT
+
+Make inventory one of VENDRA's strongest modules.
+
+Support:
+
+- Products.
+- Services.
+- Categories.
+- SKUs.
+- Barcodes.
+- Serial numbers.
+- Product images.
+- Purchase costs.
+- Selling prices.
+- Suppliers.
+- Units of measurement.
+- Stock quantities.
+- Reorder thresholds.
+- Stock movements.
+- Stock adjustments.
+- Damaged stock.
+- Purchases and receiving.
+- Stock transfers.
+- Inventory valuation.
+- Low-stock alerts.
+
+Custom inventory designer
+
+Different industries need different inventory structures.
+
+Provide templates for:
+
+- Retail.
+- Clothing.
+- Electronics.
+- Food.
+- Groceries.
+- Hardware.
+- Beauty.
+- Services.
+- Custom inventory.
+
+Allow users to:
+
+- Add fields.
+- Remove fields.
+- Rename fields.
+- Reorder fields.
+- Create custom headers.
+- Change column widths.
+- Adjust row heights.
+- Select visible columns.
+- Create dropdown fields.
+- Add measurement units.
+- Add images.
+- Add serial-number fields.
+- Save custom templates.
+
+Support table, compact table and card layouts.
+
+Never break stock calculations by allowing users to remove essential system fields.
+
+---
+
+PART 8 — CAMERA AND INTELLIGENT SCANNING
+
+Integrate a proper Android camera experience.
+
+Use CameraX and suitable on-device OCR technology.
+
+The camera should support:
+
+Receipt scanning
+
+- Capture.
+- Crop.
+- Rotate.
+- Retake.
+- Read receipt contents.
+- Extract merchant information.
+- Extract transaction references.
+- Extract date and time.
+- Extract individual items.
+- Extract quantities.
+- Extract prices.
+- Extract discounts.
+- Extract taxes.
+- Extract totals.
+- Extract payment methods.
+
+Show the extracted information in an editable form.
+
+Validate calculations and highlight uncertain information.
+
+Require user confirmation before saving.
+
+Distinguish sales receipts from purchase receipts.
+
+Inventory scanning
+
+Allow users to photograph inventory items and create product entries.
+
+Support barcode scanning, product identification where possible, manual corrections and quantity entry.
+
+Do not pretend that OCR can reliably identify every product or receipt.
+
+Never automatically save uncertain information as verified financial data.
+
+---
+
+PART 9 — VENDRA CONNECT
+
+Build an extensible integrations centre.
+
+Users should be able to connect services they already use for business operations.
+
+Possible integration categories:
+
+- POS and till systems.
+- Digital receipt services.
+- E-commerce platforms.
+- Payment providers.
+- Accounting systems.
+- Banking services where supported.
+- Business productivity tools.
+
+Automatic digital receipt imports
+
+Where official APIs, webhooks, email integrations or supported import mechanisms exist, retrieve available receipt information.
+
+Potential information:
+
+- Transaction ID.
+- Receipt number.
+- Business or merchant.
+- Date and time.
+- Timezone.
+- Products.
+- Quantities.
+- Subtotal.
+- Discount.
+- Tax.
+- Total.
+- Payment method.
+- Customer reference.
+
+Use duplicate detection, validation and conflict handling.
+
+Do not advertise integrations that have not actually been implemented.
+
+Do not scrape private services or bypass their security.
+
+Make connection permissions transparent.
+
+Never expose access tokens.
+
+Clearly disclose when a third-party integration sends data outside the device.
+
+Keep VENDRA's local-first architecture intact.
+
+---
+
+PART 10 — FILE IMPORT CENTRE
+
+Create a professional file-import experience.
+
+Support appropriate formats including:
+
+Documents:
+
+- PDF.
+- DOC.
+- DOCX.
+- TXT.
+- RTF.
+
+Spreadsheets:
+
+- XLS.
+- XLSX.
+- CSV.
+
+Images:
+
+- JPG.
+- JPEG.
+- PNG.
+- WEBP.
+- HEIC.
+
+Structured data:
+
+- JSON.
+- XML.
+
+Archives:
+
+- ZIP, with safe extraction and validation.
+
+Intelligent import actions
+
+- Inventory spreadsheets populate inventory.
+- Customer lists populate customers.
+- Supplier lists populate suppliers.
+- Purchase invoices populate purchase drafts.
+- Sales invoices populate sales drafts.
+- Receipts populate transaction drafts.
+- Quotations populate quotation records.
+
+Allow preview, field mapping, corrections and duplicate detection.
+
+Never overwrite records without explicit user approval.
+
+Use Android Storage Access Framework.
+
+Provide clear import progress, error handling and recovery.
+
+---
+
+PART 11 — DOCUMENTS, RECEIPTS AND PDF
+
+Create a professional document-generation system.
+
+Support:
+
+- Thermal receipts.
+- Compact receipts.
+- Standard receipts.
+- Detailed receipts.
+- A4 receipts.
+- Invoices.
+- Quotations.
+- Purchase documents.
+- Inventory reports.
+- Stock reports.
+- Customer statements.
+- Supplier statements.
+- Financial reports.
+
+Allow businesses to customise:
+
+- Logo.
+- Business name.
+- Contact information.
+- Document numbering.
+- Headers.
+- Footers.
+- Currency.
+- Tax information.
+- Layout.
+- Receipt template.
+
+Every appropriate document should offer:
+
+1. Preview.
+2. Save PDF.
+3. Share PDF.
+
+Use Android's Storage Access Framework for saving.
+
+Use Android's native sharing mechanisms for sharing.
+
+Ensure long tables, multiple pages, page breaks, headers and footers are handled correctly.
+
+---
+
+PART 12 — CUSTOMERS AND SUPPLIERS
+
+Provide structured customer and supplier management.
+
+Customer records:
+
+- Name.
+- Phone.
+- Email.
+- Address.
+- Notes.
+- Transaction history.
+- Outstanding balances.
+- Payment history.
+
+Supplier records:
+
+- Name.
+- Contact information.
+- Supplied products.
+- Purchase history.
+- Outstanding amounts.
+- Notes.
+
+Provide search, filters and useful customer/supplier profiles.
+
+Protect customer and supplier information.
+
+---
+
+PART 13 — EXPENSES, PURCHASING AND FINANCIAL REPORTS
+
+Expenses
+
+Support:
+
+- Expense categories.
+- Amounts.
+- Dates.
+- Payment methods.
+- Notes.
+- Receipt attachments.
+- Recurring expenses.
+
+Purchasing
+
+Support:
+
+- Purchase orders.
+- Supplier invoices.
+- Stock receiving.
+- Partial payments.
+- Outstanding supplier balances.
+- Purchase history.
+
+Reporting
+
+Generate accurate reports for:
+
+- Sales.
+- Expenses.
+- Estimated profit and loss.
+- Cash flow.
+- Inventory valuation.
+- Stock movements.
+- Customer balances.
+- Supplier balances.
+- Payment methods.
+- Transaction history.
+
+Clearly distinguish recorded figures from estimates.
+
+Do not present incomplete accounting calculations as audited financial statements.
+
+Support export and PDF sharing.
+
+---
+
+PART 14 — MULTITASKING
+
+VENDRA should feel like a powerful application without becoming complicated.
+
+Users should be able to:
+
+- Keep unfinished sales drafts.
+- Switch between businesses.
+- Add a customer without losing a transaction.
+- Navigate between inventory and sales.
+- Continue background imports.
+- Resume interrupted workflows.
+- Keep multiple drafts.
+- View pending actions.
+- See recent activity.
+
+Preserve work automatically at safe points.
+
+Avoid losing data when the application is closed, backgrounded or interrupted.
+
+Provide a simple activity centre for important operations.
+
+Do not introduce unnecessary complexity or desktop-style windows on small screens.
+
+---
+
+PART 15 — PASSWORD RECOVERY AND ACCOUNT EXPERIENCE
+
+Preserve the working email login and email verification.
+
+Implement reliable password recovery.
+
+Support only recovery methods that are genuinely configured and functional:
+
+- Email recovery.
+- Verified phone OTP if configured.
+- Passkeys if properly implemented.
+
+Do not display unsupported recovery methods.
+
+Preserve the working Google authentication implementation.
+
+Remove technical descriptions from customer-facing authentication screens.
+
+Never display text such as:
+
+- Google login uses Supabase.
+- Backend authentication information.
+- Database implementation details.
+- Developer configuration instructions.
+
+Authentication screens should be minimal, attractive and professional.
+
+---
+
+PART 16 — TERMS AND PRIVACY CONSENT
+
+Before completing new account registration, users must explicitly accept:
+
+1. Terms and Conditions.
+2. Privacy Policy.
+
+Both checkboxes must be separate and unchecked by default.
+
+The registration button must remain disabled until both are accepted.
+
+Provide accessible policy documents with version numbers and effective dates.
+
+Record:
+
+- Account identifier.
+- Accepted document versions.
+- Acceptance timestamp.
+- Consent status.
+
+Apply the requirement to email and Google registration.
+
+Do not treat a login by an existing user as a new registration.
+
+Prompt existing users to accept materially updated policies where required.
+
+Legal content must accurately describe VENDRA's real data handling, local storage, integrations, security and user responsibilities.
+
+Do not invent legal compliance claims.
+
+---
+
+PART 17 — VENDRA INTELLIGENCE
+
+Design an optional intelligent business assistant.
+
+It should help users understand their own business records.
+
+Examples:
+
+- What were my sales this month?
+- Which products are running low?
+- Which expenses increased?
+- Which customers have outstanding balances?
+- What were my best-selling products?
+- Summarise this week's business activity.
+
+It must use actual available records.
+
+Never invent figures.
+
+If data is missing, clearly say so.
+
+Make AI functionality optional and transparent.
+
+Do not upload private business records to an external AI service without clear user permission and disclosure.
+
+The core application must remain fully useful without AI.
+
+---
+
+PART 18 — SETTINGS AND CUSTOMISATION
+
+Create a clean settings centre.
+
+Include:
+
+- Business profile.
+- Multiple businesses.
+- Appearance.
+- Light and dark themes.
+- Currency.
+- Regional preferences.
+- Receipt settings.
+- Inventory settings.
+- Notification settings.
+- Security.
+- Privacy.
+- Data export.
+- Backup and restore.
+- Integrations.
+- Account settings.
+- Terms and Privacy Policy.
+
+Use sensible defaults.
+
+Do not overwhelm users with every advanced setting immediately.
+
+---
+
+PART 19 — PERFORMANCE AND ANIMATIONS
+
+VENDRA must feel exceptionally smooth.
+
+Prioritise:
+
+- Fast application launch.
+- Responsive navigation.
+- Smooth scrolling.
+- Efficient database queries.
+- Lazy loading for large lists.
+- Pagination where necessary.
+- Background processing for heavy imports.
+- Reliable state restoration.
+- Low memory consumption.
+- Battery efficiency.
+
+Animation philosophy
+
+Use subtle, premium animations.
+
+Examples:
+
+- Smooth screen transitions.
+- Press feedback.
+- Animated navigation indicators.
+- Subtle loading indicators.
+- Elegant bottom sheets.
+- Smooth expanding sections.
+- Animated success confirmations.
+- Carefully controlled chart animations.
+- Smooth theme transitions.
+
+Animations must never delay important operations or make the app feel sluggish.
+
+Respect Android accessibility settings, including reduced-motion preferences where available.
+
+Do not animate everything.
+
+Performance comes before decoration.
+
+---
+
+PART 20 — SECURITY, PRIVACY AND DATA INTEGRITY
+
+Treat business data as highly valuable.
+
+Implement:
+
+- Secure local data handling.
+- Android Keystore-backed encryption.
+- Safe session handling.
+- Input validation.
+- Secure file processing.
+- Import validation.
+- Database migrations.
+- Backup recovery.
+- Permission controls.
+- Secure document sharing.
+- Protection against duplicate transactions.
+- Audit history for important financial changes.
+
+Do not request unnecessary Android permissions.
+
+Do not introduce unrestricted file access.
+
+Do not put private credentials in logs or source code.
+
+Do not claim encryption, regulatory compliance or security verification unless implemented and tested.
+
+Provide a clear user-controlled data export and restore process.
+
+---
+
+PART 21 — FREE PRODUCT STRATEGY
+
+VENDRA is completely free.
+
+Remove:
+
+- Subscription plans.
+- Paid feature tiers.
+- Paywalls.
+- Free trials.
+- Subscription checkout.
+- Renewal systems.
+- Merchant-account requirements for using VENDRA.
+- Subscription entitlement restrictions.
+
+All implemented business-management features must be unlocked.
+
+Do not remove the ability to record customer payments through different payment methods.
+
+Do not confuse payment recording with payment processing.
+
+There must be no hidden feature restrictions.
+
+---
+
+PART 22 — QUALITY CONTROL
+
+A beautiful interface is not enough.
+
+Every visible action must work.
+
+Inspect every screen and test every important workflow.
+
+Required tests
+
+- Registration.
+- Email verification.
+- Google sign-in.
+- Password recovery.
+- Terms acceptance.
+- Privacy acceptance.
+- Business creation.
+- Business switching.
+- Sales creation.
+- Split payments.
+- Discounts.
+- Refunds.
+- Inventory updates.
+- Customer management.
+- Supplier management.
+- Expenses.
+- Purchasing.
+- Receipt scanning.
+- Inventory scanning.
+- File imports.
+- PDF generation.
+- PDF saving.
+- PDF sharing.
+- Reports.
+- Offline operation.
+- Backup and restore.
+- Application restart and state recovery.
+
+Test on small Android screens as well as larger screens.
+
+Fix:
+
+- Crashes.
+- Broken buttons.
+- Incorrect calculations.
+- Duplicate transactions.
+- Navigation problems.
+- UI overflow.
+- Unresponsive screens.
+- Data loss.
+- Incorrect totals.
+- Memory leaks.
+- Performance bottlenecks.
+
+Do not hide errors behind fake success messages.
+
+---
+
+PART 23 — IMPLEMENTATION PRIORITIES
+
+Renovate in controlled stages.
+
+Stage 1: Foundation
+
+- Inspect architecture.
+- Resolve structural weaknesses.
+- Establish consistent design system.
+- Improve navigation.
+- Preserve authentication.
+- Protect existing data.
+
+Stage 2: Core business engine
+
+- Sales.
+- Transactions.
+- Discounts.
+- Payments.
+- Inventory.
+- Customers.
+- Suppliers.
+- Expenses.
+- Purchasing.
+
+Stage 3: Documents and imports
+
+- Receipt scanning.
+- Camera inventory capture.
+- File Import Centre.
+- PDF generation.
+- Custom templates.
+- Document sharing.
+
+Stage 4: Advanced capabilities
+
+- Multitasking.
+- Integrations.
+- Reports.
+- Customisation.
+- VENDRA Intelligence.
+
+Stage 5: Polish and validation
+
+- Animations.
+- Performance.
+- Accessibility.
+- Security.
+- Automated tests.
+- Full regression testing.
+
+Do not stop after Stage 1 or deliver a visual-only prototype.
+
+Implement the complete application within the available project scope. If work must be divided into multiple sessions, maintain a clear implementation checklist and resume from the last verified completed task.
+
+---
+
+PART 24 — FINAL PRODUCT STANDARD
+
+The finished VENDRA application must satisfy these principles:
+
+1. It looks professionally designed, not AI-generated.
+2. It is powerful without being overwhelming.
+3. It works reliably on Android phones.
+4. Its business calculations are accurate.
+5. It supports different industries.
+6. It supports multiple businesses.
+7. It works offline for its core operations.
+8. It protects private business records.
+9. It imports and exports useful business documents.
+10. It has a consistent design language.
+11. It has no fake buttons or decorative nonfunctional features.
+12. It has no unnecessary technical explanations in customer-facing screens.
+13. It has no subscription restrictions.
+14. It preserves existing working functionality.
+15. It is maintainable and ready for further development.
+
+Final instruction
+
+Do not optimise for the number of features displayed on the screen.
+
+Optimise for the quality, reliability and usefulness of the complete product.
+
+Do not add features simply to make VENDRA appear powerful. Build features that genuinely solve business problems.
+
+Do not sacrifice performance for animations, usability for visual effects, or data integrity for convenience.
+
+Before declaring the renovation complete, build the Android application, run available tests, inspect the actual screens and report:
+
+- What was inspected.
+- What was changed.
+- What was implemented.
+- What was repaired.
+- What was tested.
+- What passed.
+- What failed.
+- What remains incomplete.
+
+The objective is to make VENDRA a genuinely excellent business application that people would choose to use because it is useful, beautiful, fast and trustworthy.

@@ -23,6 +23,9 @@ import com.example.data.repository.CartItemDraft
 import com.example.data.repository.PaymentAllocationDraft
 import com.example.data.repository.VendraRepository
 import com.example.export.DocumentExporter
+import com.example.importer.ImportPreviewResult
+import com.example.legal.LegalConsentRecord
+import com.example.legal.LegalPolicies
 import com.example.security.SecureSessionStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,6 +40,7 @@ sealed class AuthUiRoute {
     data object SignUp : AuthUiRoute()
     data class VerificationPending(val email: String) : AuthUiRoute()
     data class VerificationSuccess(val email: String) : AuthUiRoute()
+    data class AcceptPolicies(val email: String, val displayName: String) : AuthUiRoute()
     data class ForgotPassword(val prefillEmail: String = "") : AuthUiRoute()
     data class PasswordResetSent(val email: String) : AuthUiRoute()
     data class ResetPassword(val email: String) : AuthUiRoute()
@@ -45,14 +49,23 @@ sealed class AuthUiRoute {
 
 enum class MainTab(val label: String) {
     HOME("Home"),
-    ACTIVITY("Activity"),
-    REPORTS("Reports"),
-    PEOPLE("People"),
+    SALES("Sales"),
+    INVENTORY("Inventory"),
+    CUSTOMERS("Customers"),
     MORE("More"),
+}
+
+enum class DashboardPeriod(val label: String, val revenueHeading: String) {
+    TODAY("Daily", "Today's Revenue"),
+    WEEK("Weekly", "Last 7 Days Revenue"),
+    MONTH("Monthly", "Last 30 Days Revenue"),
 }
 
 sealed class MoreSubScreen {
     data object Hub : MoreSubScreen()
+    data object Reports : MoreSubScreen()
+    data object Insights : MoreSubScreen()
+    data object FileImport : MoreSubScreen()
     data object Products : MoreSubScreen()
     data object Inventory : MoreSubScreen()
     data object Invoices : MoreSubScreen()
@@ -62,7 +75,6 @@ sealed class MoreSubScreen {
     data object Backup : MoreSubScreen()
     data object Privacy : MoreSubScreen()
     data object Support : MoreSubScreen()
-    data object Plans : MoreSubScreen()
 }
 
 data class DashboardSummary(
@@ -70,6 +82,10 @@ data class DashboardSummary(
     val todaySalesCount: Int = 0,
     val todayExpensesMinor: Long = 0L,
     val todayEstimatedProfitMinor: Long = 0L,
+    val periodRevenueMinor: Long = 0L,
+    val periodSalesCount: Int = 0,
+    val periodExpensesMinor: Long = 0L,
+    val periodEstimatedProfitMinor: Long = 0L,
     val totalOutstandingMinor: Long = 0L,
     val lowStockCount: Int = 0,
     val inventoryValuationMinor: Long = 0L,
@@ -94,6 +110,7 @@ data class VendraUiState(
     val inventoryMovements: List<InventoryMovementEntity> = emptyList(),
     val expenses: List<ExpenseEntity> = emptyList(),
     val invoices: List<InvoiceEntity> = emptyList(),
+    val dashboardPeriod: DashboardPeriod = DashboardPeriod.TODAY,
     val dashboard: DashboardSummary = DashboardSummary(),
     val currentTab: MainTab = MainTab.HOME,
     val moreSubScreen: MoreSubScreen = MoreSubScreen.Hub,
@@ -126,6 +143,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
     private val activeWorkspaceId = MutableStateFlow<String?>(null)
     private var cooldownJob: Job? = null
     private var pendingVerifiedTransition: Pair<AccountEntity, List<WorkspaceEntity>>? = null
+    private var pendingGoogleSession: SupabaseSession? = null
 
     init {
         startCooldownTickerIfNeeded()
@@ -159,11 +177,11 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
             val sessionLabel = when {
                 account == null && !savedPendingEmail.isNullOrBlank() -> "Email verification pending"
                 account == null -> "Signed out"
-                savedProvider == AuthProviderType.GOOGLE -> "Google OAuth (Supabase) — cached locally"
-                savedProvider == AuthProviderType.EMAIL && sessionStore.isEmailVerified -> "Email verified (Supabase)"
-                savedProvider == AuthProviderType.LOCAL_DEMO -> "Local Sample Workspace (synthetic demo)"
-                sessionStore.hasSupabaseSession() -> "Supabase Auth — cached locally"
-                else -> "Local Account Vault"
+                savedProvider == AuthProviderType.GOOGLE -> "Signed in with Google"
+                savedProvider == AuthProviderType.EMAIL && sessionStore.isEmailVerified -> "Email verified"
+                savedProvider == AuthProviderType.LOCAL_DEMO -> "Sample workspace (demo data)"
+                sessionStore.hasSupabaseSession() -> "Signed in"
+                else -> "Signed in locally"
             }
 
             _ui.update {
@@ -195,25 +213,25 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                             }
                             persistVerifiedSession(fresh, savedProvider ?: AuthProviderType.GOOGLE)
                             val label = if (savedProvider == AuthProviderType.EMAIL) {
-                                "Email verified (Supabase) — active session"
+                                "Email verified — active session"
                             } else {
-                                "Google OAuth (Supabase) — verified"
+                                "Signed in with Google — verified"
                             }
                             _ui.update { it.copy(authSessionLabel = label, isEmailVerified = fresh.emailVerified) }
                         }
                         .onFailure {
                             val label = if (savedProvider == AuthProviderType.EMAIL) {
-                                "Email verified — offline / re-auth needed online"
+                                "Email verified — offline"
                             } else {
-                                "Google OAuth — offline / re-auth needed online"
+                                "Signed in with Google — offline"
                             }
                             _ui.update { it.copy(authSessionLabel = label) }
                         }
                 } else {
                     val label = if (savedProvider == AuthProviderType.EMAIL) {
-                        "Email verified (Supabase) — active session"
+                        "Email verified — active session"
                     } else {
-                        "Google OAuth (Supabase) — active session"
+                        "Signed in with Google — active session"
                     }
                     _ui.update { it.copy(authSessionLabel = label) }
                 }
@@ -291,7 +309,13 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                 } else {
-                    val dashboard = computeDashboard(snap.sales, snap.saleLineItems, snap.expenses, snap.products)
+                    val dashboard = computeDashboard(
+                        sales = snap.sales,
+                        lineItems = snap.saleLineItems,
+                        expenses = snap.expenses,
+                        products = snap.products,
+                        period = _ui.value.dashboardPeriod,
+                    )
                     _ui.update {
                         it.copy(
                             products = snap.products,
@@ -317,14 +341,28 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         lineItems: List<SaleLineItemEntity>,
         expenses: List<ExpenseEntity>,
         products: List<ProductEntity>,
+        period: DashboardPeriod,
     ): DashboardSummary {
         val todayStart = DateFormatter.startOfDayUtc(System.currentTimeMillis())
+        val periodStart = when (period) {
+            DashboardPeriod.TODAY -> todayStart
+            DashboardPeriod.WEEK -> DateFormatter.daysAgoStart(6)
+            DashboardPeriod.MONTH -> DateFormatter.daysAgoStart(29)
+        }
         val activeSales = sales.filter { it.status != SaleStatus.REFUNDED && it.status != SaleStatus.CANCELLED }
+
         val todaySales = activeSales.filter { it.createdAtUtc >= todayStart }
         val todaySaleIds = todaySales.map { it.id }.toSet()
         val todayRevenue = todaySales.sumOf { it.totalMinor }
         val todayCogs = lineItems.filter { it.saleId in todaySaleIds }.sumOf { it.unitCostMinor * it.quantity }
         val todayExpenses = expenses.filter { it.expenseDateUtc >= todayStart }.sumOf { it.amountMinor }
+
+        val periodSales = activeSales.filter { it.createdAtUtc >= periodStart }
+        val periodSaleIds = periodSales.map { it.id }.toSet()
+        val periodRevenue = periodSales.sumOf { it.totalMinor }
+        val periodCogs = lineItems.filter { it.saleId in periodSaleIds }.sumOf { it.unitCostMinor * it.quantity }
+        val periodExpenses = expenses.filter { it.expenseDateUtc >= periodStart }.sumOf { it.amountMinor }
+
         val outstanding = activeSales.sumOf { (it.totalMinor - it.paidMinor).coerceAtLeast(0L) }
         val activeProducts = products.filter { !it.isArchived && !it.isService }
         val lowStock = activeProducts.count { it.stockQty <= it.lowStockThreshold }
@@ -334,10 +372,29 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
             todaySalesCount = todaySales.size,
             todayExpensesMinor = todayExpenses,
             todayEstimatedProfitMinor = todayRevenue - todayCogs - todayExpenses,
+            periodRevenueMinor = periodRevenue,
+            periodSalesCount = periodSales.size,
+            periodExpensesMinor = periodExpenses,
+            periodEstimatedProfitMinor = periodRevenue - periodCogs - periodExpenses,
             totalOutstandingMinor = outstanding,
             lowStockCount = lowStock,
             inventoryValuationMinor = valuation,
         )
+    }
+
+    fun setDashboardPeriod(period: DashboardPeriod) {
+        _ui.update { state ->
+            state.copy(
+                dashboardPeriod = period,
+                dashboard = computeDashboard(
+                    sales = state.sales,
+                    lineItems = state.saleLineItems,
+                    expenses = state.expenses,
+                    products = state.products,
+                    period = period,
+                ),
+            )
+        }
     }
 
     fun finishRevealSplash() {
@@ -371,6 +428,9 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
             if (_ui.value.authRoute is AuthUiRoute.ResetPassword) {
                 sessionStore.clearPendingRecovery()
             }
+            if (_ui.value.authRoute is AuthUiRoute.AcceptPolicies) {
+                pendingGoogleSession = null
+            }
         }
         _ui.update { it.copy(authRoute = route, errorMessage = null, statusMessage = null) }
     }
@@ -385,7 +445,18 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         businessType: String,
         baseCurrency: String,
         seedSampleData: Boolean,
+        acceptedTerms: Boolean,
+        acceptedPrivacy: Boolean,
     ) {
+        if (!acceptedTerms || !acceptedPrivacy) {
+            _ui.update {
+                it.copy(
+                    errorMessage = "Please accept both the Terms and Conditions and the Privacy Policy to create an account.",
+                    statusMessage = null,
+                )
+            }
+            return
+        }
         val validationError = AuthValidation.validateRegistration(
             displayName = displayName,
             email = email,
@@ -400,13 +471,22 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         if (!supabaseOAuth.isConfigured()) {
             _ui.update {
                 it.copy(
-                    errorMessage = "Add your public SUPABASE_ANON_KEY in Secrets to enable email registration & verification."
+                    errorMessage = "Account registration is temporarily unavailable. Please try again later."
                 )
             }
             return
         }
 
         val cleanEmail = AuthValidation.normalizeEmail(email)
+        sessionStore.saveLegalConsent(
+            LegalConsentRecord(
+                accountEmail = cleanEmail,
+                termsVersion = LegalPolicies.TERMS_VERSION,
+                privacyVersion = LegalPolicies.PRIVACY_VERSION,
+                acceptedAtUtc = System.currentTimeMillis(),
+                accepted = true,
+            )
+        )
         val draft = PendingWorkspaceDraft(
             displayName = displayName.trim(),
             email = cleanEmail,
@@ -481,7 +561,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         if (!supabaseOAuth.isConfigured()) {
             _ui.update {
                 it.copy(
-                    errorMessage = "Add your public SUPABASE_ANON_KEY in Secrets to enable email sign-in."
+                    errorMessage = "Sign-in is temporarily unavailable. Please try again later."
                 )
             }
             return
@@ -542,7 +622,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         if (!supabaseOAuth.isConfigured()) {
-            _ui.update { it.copy(errorMessage = "Add your public SUPABASE_ANON_KEY in Secrets first.") }
+            _ui.update { it.copy(errorMessage = "Email service is temporarily unavailable. Please try again later.") }
             return
         }
 
@@ -584,7 +664,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (!supabaseOAuth.isConfigured()) {
             _ui.update {
-                it.copy(errorMessage = "Add your public SUPABASE_ANON_KEY in Secrets to reset your password.")
+                it.copy(errorMessage = "Password reset is temporarily unavailable. Please try again later.")
             }
             return
         }
@@ -684,7 +764,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                 workspaces = workspaces,
                 activeWorkspace = ws,
                 isEmailVerified = true,
-                authSessionLabel = "Email verified (Supabase) — active session",
+                authSessionLabel = "Email verified — active session",
                 currentTab = MainTab.HOME,
                 statusMessage = "Welcome to VENDRA, ${acc.displayName}.",
             )
@@ -708,9 +788,9 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                             hasExistingAccount = true,
                             activeAccount = acc,
                             activeWorkspace = ws,
-                            authSessionLabel = "Local Sample Workspace (synthetic demo)",
+                            authSessionLabel = "Sample workspace (demo data)",
                             currentTab = MainTab.HOME,
-                            statusMessage = "Opened sample Harare retail workspace (synthetic data)."
+                            statusMessage = "Opened sample Harare retail workspace."
                         )
                     }
                 },
@@ -721,12 +801,12 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // --- Supabase Google OAuth 2.0 + PKCE ---
+    // --- Google Sign-In ---
     fun startGoogleSignIn(context: Context) {
         if (!supabaseOAuth.isConfigured()) {
             _ui.update {
                 it.copy(
-                    errorMessage = "Add your public SUPABASE_ANON_KEY in AI Studio Secrets to enable Google Sign-In."
+                    errorMessage = "Google Sign-In is temporarily unavailable. Please try again later."
                 )
             }
             return
@@ -923,39 +1003,94 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                 completeVerifiedEmailLogin(session, draft, showSuccessScreen = true)
             }
             AuthFlowType.GOOGLE -> {
-                persistVerifiedSession(session, AuthProviderType.GOOGLE)
-                repo.linkOrCreateOAuthAccount(session.email, session.displayName).fold(
-                    onSuccess = { (acc, workspaces) ->
-                        val ws = workspaces.firstOrNull()
-                        sessionStore.activeAccountId = acc.id
-                        sessionStore.activeWorkspaceId = ws?.id
-                        activeAccountId.value = acc.id
-                        activeWorkspaceId.value = ws?.id
-                        _ui.update {
-                            it.copy(
-                                isBusy = false,
-                                hasExistingAccount = true,
-                                activeAccount = acc,
-                                authSessionLabel = "Google OAuth (Supabase) — verified",
-                                isEmailVerified = session.emailVerified,
-                                workspaces = workspaces,
-                                activeWorkspace = ws,
-                                currentTab = MainTab.HOME,
-                                statusMessage = "Signed in with Google (${acc.email})."
-                            )
-                        }
-                    },
-                    onFailure = { e ->
-                        _ui.update {
-                            it.copy(
-                                isBusy = false,
-                                errorMessage = e.message ?: "Could not open local workspace for Google account."
-                            )
-                        }
+                val existingLocal = repo.getAccountByEmail(session.email)
+                if (existingLocal == null && !sessionStore.hasAcceptedLatestPolicies(session.email)) {
+                    pendingGoogleSession = session
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            activeAccount = null,
+                            activeWorkspace = null,
+                            authRoute = AuthUiRoute.AcceptPolicies(
+                                email = session.email,
+                                displayName = session.displayName,
+                            ),
+                            statusMessage = null,
+                            errorMessage = null,
+                        )
                     }
-                )
+                    return
+                }
+                completeGoogleLogin(session)
             }
         }
+    }
+
+    fun acceptPoliciesAndContinueGoogle(acceptedTerms: Boolean, acceptedPrivacy: Boolean) {
+        if (!acceptedTerms || !acceptedPrivacy) {
+            _ui.update {
+                it.copy(errorMessage = "Please accept both the Terms and Conditions and the Privacy Policy to continue.")
+            }
+            return
+        }
+        val session = pendingGoogleSession
+        if (session == null) {
+            _ui.update {
+                it.copy(
+                    authRoute = AuthUiRoute.SignIn,
+                    errorMessage = "Your sign-in session expired. Please tap Continue with Google again.",
+                )
+            }
+            return
+        }
+        sessionStore.saveLegalConsent(
+            LegalConsentRecord(
+                accountEmail = session.email,
+                termsVersion = LegalPolicies.TERMS_VERSION,
+                privacyVersion = LegalPolicies.PRIVACY_VERSION,
+                acceptedAtUtc = System.currentTimeMillis(),
+                accepted = true,
+            )
+        )
+        pendingGoogleSession = null
+        viewModelScope.launch {
+            _ui.update { it.copy(isBusy = true, errorMessage = null) }
+            completeGoogleLogin(session)
+        }
+    }
+
+    private suspend fun completeGoogleLogin(session: SupabaseSession) {
+        persistVerifiedSession(session, AuthProviderType.GOOGLE)
+        repo.linkOrCreateOAuthAccount(session.email, session.displayName).fold(
+            onSuccess = { (acc, workspaces) ->
+                val ws = workspaces.firstOrNull()
+                sessionStore.activeAccountId = acc.id
+                sessionStore.activeWorkspaceId = ws?.id
+                activeAccountId.value = acc.id
+                activeWorkspaceId.value = ws?.id
+                _ui.update {
+                    it.copy(
+                        isBusy = false,
+                        hasExistingAccount = true,
+                        activeAccount = acc,
+                        authSessionLabel = "Signed in with Google — verified",
+                        isEmailVerified = session.emailVerified,
+                        workspaces = workspaces,
+                        activeWorkspace = ws,
+                        currentTab = MainTab.HOME,
+                        statusMessage = "Signed in with Google (${acc.email})."
+                    )
+                }
+            },
+            onFailure = { e ->
+                _ui.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = e.message ?: "Could not open workspace for Google account."
+                    )
+                }
+            }
+        )
     }
 
     private suspend fun completeVerifiedEmailLogin(
@@ -974,7 +1109,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                             isBusy = false,
                             hasExistingAccount = true,
                             isEmailVerified = true,
-                            authSessionLabel = "Email verified (Supabase)",
+                            authSessionLabel = "Email verified",
                             authRoute = AuthUiRoute.VerificationSuccess(session.email),
                             statusMessage = "Email verified successfully.",
                         )
@@ -993,7 +1128,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                             workspaces = workspaces,
                             activeWorkspace = ws,
                             isEmailVerified = true,
-                            authSessionLabel = "Email verified (Supabase) — active session",
+                            authSessionLabel = "Email verified — active session",
                             currentTab = MainTab.HOME,
                         )
                     }
@@ -1147,6 +1282,36 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- Sales & Payments ---
+    fun recordSaleWithPercentDiscounts(
+        customer: CustomerEntity?,
+        items: List<CartItemDraft>,
+        orderDiscountPercentBps: Int,
+        payments: List<PaymentAllocationDraft>,
+        notes: String,
+        onSaved: (SaleEntity) -> Unit = {},
+    ) {
+        val ws = _ui.value.activeWorkspace ?: return
+        viewModelScope.launch {
+            _ui.update { it.copy(isBusy = true, errorMessage = null) }
+            repo.recordSaleWithPercentDiscounts(ws, customer, items, orderDiscountPercentBps, payments, notes).fold(
+                onSuccess = { sale ->
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            showRecordSaleSheet = false,
+                            statusMessage = "Saved receipt ${sale.receiptNumber}."
+                        )
+                    }
+                    onSaved(sale)
+                    openSaleDetail(sale.id)
+                },
+                onFailure = { e ->
+                    _ui.update { it.copy(isBusy = false, errorMessage = e.message ?: "Failed to record sale.") }
+                }
+            )
+        }
+    }
+
     fun recordSale(
         customer: CustomerEntity?,
         items: List<CartItemDraft>,
@@ -1164,7 +1329,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(
                             isBusy = false,
                             showRecordSaleSheet = false,
-                            statusMessage = "Saved receipt ${sale.receiptNumber} locally."
+                            statusMessage = "Saved receipt ${sale.receiptNumber}."
                         )
                     }
                     onSaved(sale)
@@ -1172,6 +1337,31 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 onFailure = { e ->
                     _ui.update { it.copy(isBusy = false, errorMessage = e.message ?: "Failed to record sale.") }
+                }
+            )
+        }
+    }
+
+    fun importFromPreview(
+        preview: ImportPreviewResult,
+        skipDuplicates: Boolean,
+        onDone: (Int) -> Unit = {},
+    ) {
+        val ws = _ui.value.activeWorkspace ?: return
+        viewModelScope.launch {
+            _ui.update { it.copy(isBusy = true, errorMessage = null) }
+            repo.importFromPreview(ws, preview, skipDuplicates).fold(
+                onSuccess = { count ->
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            statusMessage = "Imported $count record${if (count == 1) "" else "s"} into ${ws.name}."
+                        )
+                    }
+                    onDone(count)
+                },
+                onFailure = { e ->
+                    _ui.update { it.copy(isBusy = false, errorMessage = e.message ?: "Import failed.") }
                 }
             )
         }

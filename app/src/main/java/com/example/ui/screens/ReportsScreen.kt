@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,7 +35,11 @@ import com.example.ui.theme.VendraThemeExtras
 fun ReportsScreen(
     ui: VendraUiState,
     onExportSalesCsv: (android.net.Uri) -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
+    if (onBack != null) {
+        BackHandler(onBack = onBack)
+    }
     val ws = ui.activeWorkspace ?: return
     val ext = VendraThemeExtras.colors
     var period by remember { mutableIntStateOf(1) } // 0=Today, 1=7D, 2=30D, 3=All
@@ -93,7 +99,17 @@ fun ReportsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Reports", style = MaterialTheme.typography.headlineMedium)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                    Text("Reports", style = MaterialTheme.typography.headlineMedium)
+                }
                 OutlinedButton(
                     onClick = { csvLauncher.launch("vendra_sales_${ws.baseCurrency.lowercase()}.csv") },
                     modifier = Modifier.testTag("export_csv_button"),

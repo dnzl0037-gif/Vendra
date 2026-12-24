@@ -27,6 +27,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.auth.AuthValidation
+import com.example.legal.LegalDocumentDialog
+import com.example.legal.LegalDocumentType
 import com.example.ui.AuthUiRoute
 import com.example.ui.VendraUiState
 import com.example.ui.components.VendraCard
@@ -38,7 +40,8 @@ fun AuthScreen(
     ui: VendraUiState,
     onGoogleSignIn: () -> Unit,
     onSignIn: (String, String) -> Unit,
-    onRegister: (String, String, String, String, String, String, String, String, Boolean) -> Unit,
+    onRegister: (String, String, String, String, String, String, String, String, Boolean, Boolean, Boolean) -> Unit,
+    onAcceptPoliciesGoogle: (Boolean, Boolean) -> Unit,
     onResendVerification: (String) -> Unit,
     onContinueAfterVerification: () -> Unit,
     onRequestPasswordReset: (String) -> Unit,
@@ -47,6 +50,7 @@ fun AuthScreen(
     onLaunchDemo: () -> Unit,
     onClearError: () -> Unit,
 ) {
+    var openLegalDoc by remember { mutableStateOf<LegalDocumentType?>(null) }
     val ext = VendraThemeExtras.colors
 
     Column(
@@ -146,6 +150,15 @@ fun AuthScreen(
                     AuthUiRoute.PasswordResetSuccess -> PasswordResetSuccessView(
                         onSignIn = { onNavigateRoute(AuthUiRoute.SignIn) },
                     )
+                    is AuthUiRoute.AcceptPolicies -> AcceptPoliciesView(
+                        email = route.email,
+                        displayName = route.displayName,
+                        isBusy = ui.isBusy,
+                        errorMessage = ui.errorMessage,
+                        onOpenDocument = { openLegalDoc = it },
+                        onAcceptAndContinue = onAcceptPoliciesGoogle,
+                        onCancel = { onNavigateRoute(AuthUiRoute.SignIn) },
+                    )
                     AuthUiRoute.SignIn, AuthUiRoute.SignUp -> SignInOrSignUpForm(
                         isSignUp = route is AuthUiRoute.SignUp,
                         ui = ui,
@@ -155,6 +168,7 @@ fun AuthScreen(
                         },
                         onSignIn = onSignIn,
                         onRegister = onRegister,
+                        onOpenDocument = { openLegalDoc = it },
                         onForgotPassword = { prefill ->
                             onNavigateRoute(AuthUiRoute.ForgotPassword(prefill))
                         },
@@ -164,7 +178,7 @@ fun AuthScreen(
                 }
             }
 
-            // Honest Local-First Security Notice
+            // Customer-facing privacy summary
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -172,16 +186,24 @@ fun AuthScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.VerifiedUser, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     Text(
-                        text = "Authentication uses Supabase Auth with mandatory email confirmation and Google OAuth (PKCE). Tokens are encrypted via Android Keystore. All sales, inventory, and customer records stay strictly on this device.",
+                        text = "Your account is protected with email verification and encrypted sign-in. Sales, stock, and customer records stay private on this device.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         }
+    }
+
+    openLegalDoc?.let { docType ->
+        LegalDocumentDialog(
+            type = docType,
+            onDismiss = { openLegalDoc = null },
+        )
     }
 }
 
@@ -191,7 +213,8 @@ private fun SignInOrSignUpForm(
     ui: VendraUiState,
     onSwitchMode: (Boolean) -> Unit,
     onSignIn: (String, String) -> Unit,
-    onRegister: (String, String, String, String, String, String, String, String, Boolean) -> Unit,
+    onRegister: (String, String, String, String, String, String, String, String, Boolean, Boolean, Boolean) -> Unit,
+    onOpenDocument: (LegalDocumentType) -> Unit,
     onForgotPassword: (String) -> Unit,
     onGoogleSignIn: () -> Unit,
     onLaunchDemo: () -> Unit,
@@ -207,6 +230,8 @@ private fun SignInOrSignUpForm(
     var businessType by remember { mutableStateOf("Retail Shop") }
     var baseCurrency by remember { mutableStateOf("USD") }
     var seedSample by remember { mutableStateOf(false) }
+    var acceptedTerms by remember { mutableStateOf(false) }
+    var acceptedPrivacy by remember { mutableStateOf(false) }
 
     val businessTypes = listOf("Retail Shop", "Supermarket", "Wholesale", "Restaurant", "Salon", "Service Provider", "Online Seller")
 
@@ -356,6 +381,24 @@ private fun SignInOrSignUpForm(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    PolicyConsentRow(
+                        checked = acceptedTerms,
+                        onCheckedChange = { acceptedTerms = it },
+                        labelPrefix = "I agree to the ",
+                        linkLabel = "Terms and Conditions",
+                        checkboxTag = "signup_accept_terms_checkbox",
+                        onOpenLink = { onOpenDocument(LegalDocumentType.TERMS) },
+                    )
+                    PolicyConsentRow(
+                        checked = acceptedPrivacy,
+                        onCheckedChange = { acceptedPrivacy = it },
+                        labelPrefix = "I have read and accept the ",
+                        linkLabel = "Privacy Policy",
+                        checkboxTag = "signup_accept_privacy_checkbox",
+                        onOpenLink = { onOpenDocument(LegalDocumentType.PRIVACY) },
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
@@ -372,12 +415,14 @@ private fun SignInOrSignUpForm(
                                 businessType,
                                 baseCurrency,
                                 seedSample,
+                                acceptedTerms,
+                                acceptedPrivacy,
                             )
                         } else {
                             onSignIn(email, password)
                         }
                     },
-                    enabled = !ui.isBusy,
+                    enabled = !ui.isBusy && (!isSignUp || (acceptedTerms && acceptedPrivacy)),
                     modifier = Modifier.fillMaxWidth().height(50.dp).testTag("auth_submit_button"),
                     shape = RoundedCornerShape(14.dp),
                 ) {

@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
                             onGoogleSignIn = { vm.startGoogleSignIn(this@MainActivity) },
                             onSignIn = vm::signIn,
                             onRegister = vm::registerAccount,
+                            onAcceptPoliciesGoogle = vm::acceptPoliciesAndContinueGoogle,
                             onResendVerification = vm::resendVerificationEmail,
                             onContinueAfterVerification = vm::continueAfterEmailVerification,
                             onRequestPasswordReset = vm::requestPasswordReset,
@@ -73,7 +74,7 @@ class MainActivity : ComponentActivity() {
                     }
                     else -> {
                         val showBottomBar = ui.currentTab != MainTab.MORE || ui.moreSubScreen == MoreSubScreen.Hub
-                        val showRecordSaleFab = ui.currentTab == MainTab.HOME || ui.currentTab == MainTab.ACTIVITY
+                        val showRecordSaleFab = ui.currentTab == MainTab.HOME || ui.currentTab == MainTab.SALES
 
                         Scaffold(
                             modifier = Modifier.fillMaxSize(),
@@ -102,9 +103,9 @@ class MainActivity : ComponentActivity() {
                                             val selected = ui.currentTab == tab
                                             val icon = when (tab) {
                                                 MainTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
-                                                MainTab.ACTIVITY -> if (selected) Icons.AutoMirrored.Rounded.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong
-                                                MainTab.REPORTS -> if (selected) Icons.Rounded.BarChart else Icons.Outlined.BarChart
-                                                MainTab.PEOPLE -> if (selected) Icons.Rounded.People else Icons.Outlined.People
+                                                MainTab.SALES -> if (selected) Icons.AutoMirrored.Rounded.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong
+                                                MainTab.INVENTORY -> if (selected) Icons.Rounded.Inventory2 else Icons.Outlined.Inventory2
+                                                MainTab.CUSTOMERS -> if (selected) Icons.Rounded.People else Icons.Outlined.People
                                                 MainTab.MORE -> if (selected) Icons.Rounded.GridView else Icons.Outlined.GridView
                                             }
                                             NavigationBarItem(
@@ -133,21 +134,27 @@ class MainActivity : ComponentActivity() {
                                         MainTab.HOME -> HomeScreen(
                                             ui = ui,
                                             onSwitchWorkspace = vm::switchWorkspace,
+                                            onSelectPeriod = vm::setDashboardPeriod,
                                             onOpenRecordSale = { vm.openRecordSale(true) },
                                             onOpenSale = vm::openSaleDetail,
                                             onNavigateMore = vm::openMoreSubScreen,
-                                            onOpenActivity = { vm.selectTab(MainTab.ACTIVITY) },
+                                            onOpenActivity = { vm.selectTab(MainTab.SALES) },
+                                            onOpenInventoryTab = { vm.selectTab(MainTab.INVENTORY) },
                                         )
-                                        MainTab.ACTIVITY -> ActivityScreen(
+                                        MainTab.SALES -> ActivityScreen(
                                             ui = ui,
                                             onOpenSale = vm::openSaleDetail,
                                             onOpenRecordSale = { vm.openRecordSale(true) },
                                         )
-                                        MainTab.REPORTS -> ReportsScreen(
+                                        MainTab.INVENTORY -> InventoryScreen(
                                             ui = ui,
-                                            onExportSalesCsv = vm::exportSalesCsv,
+                                            onBack = { vm.selectTab(MainTab.HOME) },
+                                            onAdjustStock = vm::adjustStock,
+                                            showBackButton = false,
+                                            onOpenProducts = { vm.openMoreSubScreen(MoreSubScreen.Products) },
+                                            onOpenImport = { vm.openMoreSubScreen(MoreSubScreen.FileImport) },
                                         )
-                                        MainTab.PEOPLE -> PeopleScreen(
+                                        MainTab.CUSTOMERS -> PeopleScreen(
                                             ui = ui,
                                             onSaveCustomer = vm::saveCustomer,
                                             onSaveSupplier = vm::saveSupplier,
@@ -159,6 +166,24 @@ class MainActivity : ComponentActivity() {
                                                 ui = ui,
                                                 onNavigate = vm::openMoreSubScreen,
                                                 onSignOut = vm::signOut,
+                                            )
+                                            MoreSubScreen.Reports -> ReportsScreen(
+                                                ui = ui,
+                                                onExportSalesCsv = vm::exportSalesCsv,
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                            )
+                                            MoreSubScreen.Insights -> InsightsScreen(
+                                                ui = ui,
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                            )
+                                            MoreSubScreen.FileImport -> FileImportScreen(
+                                                ui = ui,
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                onConfirmImport = { preview, skipDups ->
+                                                    vm.importFromPreview(preview, skipDups) {
+                                                        vm.openMoreSubScreen(MoreSubScreen.Hub)
+                                                    }
+                                                },
                                             )
                                             MoreSubScreen.Products -> ProductsScreen(
                                                 ui = ui,
@@ -211,9 +236,6 @@ class MainActivity : ComponentActivity() {
                                             MoreSubScreen.Support -> SupportScreen(
                                                 onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
                                             )
-                                            MoreSubScreen.Plans -> PlansScreen(
-                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
-                                            )
                                         }
                                     }
                                 }
@@ -225,8 +247,8 @@ class MainActivity : ComponentActivity() {
                             RecordSaleSheet(
                                 ui = ui,
                                 onDismiss = { vm.openRecordSale(false) },
-                                onSubmit = { customer, items, discount, payments, notes ->
-                                    vm.recordSale(customer, items, discount, payments, notes)
+                                onSubmit = { customer, items, orderDiscountBps, payments, notes ->
+                                    vm.recordSaleWithPercentDiscounts(customer, items, orderDiscountBps, payments, notes)
                                 },
                             )
                         }

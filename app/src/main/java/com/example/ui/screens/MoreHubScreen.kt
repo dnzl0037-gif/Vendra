@@ -56,25 +56,29 @@ fun MoreHubScreen(
             Text("OPERATIONS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(6.dp))
             VendraCard(contentPadding = PaddingValues(0.dp)) {
-                MoreRow("Products & Services", "${ui.products.count { !it.isArchived }} active catalogue items", Icons.Rounded.Category, "more_products") { onNavigate(MoreSubScreen.Products) }
+                MoreRow("Reports & Analytics", "Revenue, expenses, profit & CSV", Icons.Rounded.BarChart, "more_reports") { onNavigate(MoreSubScreen.Reports) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                MoreRow("Inventory & Movements", "${ui.dashboard.lowStockCount} low-stock alerts", Icons.Rounded.Inventory2, "more_inventory") { onNavigate(MoreSubScreen.Inventory) }
+                MoreRow("VENDRA Insights", "On-device business Q&A", Icons.Rounded.Insights, "more_insights") { onNavigate(MoreSubScreen.Insights) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                MoreRow("Invoices & Quotations", "${ui.invoices.size} documents • PDF share", Icons.Rounded.Description, "more_invoices") { onNavigate(MoreSubScreen.Invoices) }
+                MoreRow("Products & Services", "${ui.products.count { !it.isArchived }} active items", Icons.Rounded.Category, "more_products") { onNavigate(MoreSubScreen.Products) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                MoreRow("Expenses", "${ui.expenses.size} recorded expenses", Icons.Rounded.Receipt, "more_expenses") { onNavigate(MoreSubScreen.Expenses) }
+                MoreRow("Invoices & Quotations", "${ui.invoices.size} documents", Icons.Rounded.Description, "more_invoices") { onNavigate(MoreSubScreen.Invoices) }
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                MoreRow("Expenses", "${ui.expenses.size} entries", Icons.Rounded.Receipt, "more_expenses") { onNavigate(MoreSubScreen.Expenses) }
             }
         }
 
         item {
-            Text("WORKSPACE & DATA SAFETY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+            Text("DATA & SETTINGS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(6.dp))
             VendraCard(contentPadding = PaddingValues(0.dp)) {
-                MoreRow("Business Workspaces", "${ui.workspaces.size} local workspace${if (ui.workspaces.size == 1) "" else "s"}", Icons.Rounded.AddBusiness, "more_workspaces") { onNavigate(MoreSubScreen.Workspaces) }
+                MoreRow("File Import Centre", "Import CSV or JSON files", Icons.Rounded.UploadFile, "more_import") { onNavigate(MoreSubScreen.FileImport) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                MoreRow("Encrypted Backup & Restore", "AES-256-GCM JSON export/import", Icons.Rounded.EnhancedEncryption, "more_backup") { onNavigate(MoreSubScreen.Backup) }
+                MoreRow("Business Workspaces", "${ui.workspaces.size} workspace${if (ui.workspaces.size == 1) "" else "s"}", Icons.Rounded.AddBusiness, "more_workspaces") { onNavigate(MoreSubScreen.Workspaces) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                MoreRow("Settings & Appearance", "Currency, exchange rate, tax, theme", Icons.Rounded.Settings, "more_settings") { onNavigate(MoreSubScreen.Settings) }
+                MoreRow("Encrypted Backup", "Export or restore backups", Icons.Rounded.EnhancedEncryption, "more_backup") { onNavigate(MoreSubScreen.Backup) }
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                MoreRow("Settings", "Currency, tax & theme", Icons.Rounded.Settings, "more_settings") { onNavigate(MoreSubScreen.Settings) }
             }
         }
 
@@ -82,9 +86,7 @@ fun MoreHubScreen(
             Text("TRUST & SUPPORT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(6.dp))
             VendraCard(contentPadding = PaddingValues(0.dp)) {
-                MoreRow("Plans & Pricing (Planning)", "Starter • Business Pro • Premium", Icons.Rounded.WorkspacePremium, "more_plans") { onNavigate(MoreSubScreen.Plans) }
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                MoreRow("Privacy & Security", "Local-only policy & threat model", Icons.Rounded.VerifiedUser, "more_privacy") { onNavigate(MoreSubScreen.Privacy) }
+                MoreRow("Privacy & Security", "Terms, privacy & data safety", Icons.Rounded.VerifiedUser, "more_privacy") { onNavigate(MoreSubScreen.Privacy) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 MoreRow("Help & Support", "dnzl0037@gmail.com • 0718645719", Icons.Rounded.SupportAgent, "more_support") { onNavigate(MoreSubScreen.Support) }
             }
