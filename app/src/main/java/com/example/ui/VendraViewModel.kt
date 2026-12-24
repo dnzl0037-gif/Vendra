@@ -1,9 +1,12 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.auth.OAuthCallbackResult
+import com.example.auth.SupabaseOAuthClient
 import com.example.backup.EncryptedBackupManager
 import com.example.core.DateFormatter
 import com.example.core.newId
@@ -56,6 +59,7 @@ data class VendraUiState(
     val showRevealSplash: Boolean = true,
     val themeMode: String = "LIGHT",
     val activeAccount: AccountEntity? = null,
+    val authSessionLabel: String = "Signed out",
     val hasExistingAccount: Boolean = false,
     val workspaces: List<WorkspaceEntity> = emptyList(),
     val activeWorkspace: WorkspaceEntity? = null,
@@ -87,6 +91,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
     private val db = VendraDatabase.getInstance(application)
     private val repo = VendraRepository(db)
     private val sessionStore = SecureSessionStore(application)
+    private val supabaseOAuth = SupabaseOAuthClient()
 
     private val _ui = MutableStateFlow(
         VendraUiState(themeMode = sessionStore.themeMode)
@@ -106,16 +111,45 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                 repo.getWorkspaceById(savedWsId)?.takeIf { it.accountId == account.id }
             } else null
 
+            val sessionLabel = when {
+                account == null -> "Signed out"
+                sessionStore.hasSupabaseSession() -> "Google OAuth (Supabase) — cached locally"
+                else -> "Local Account Vault (offline)"
+            }
             _ui.update {
                 it.copy(
                     isBooting = false,
                     hasExistingAccount = hasAny,
                     activeAccount = account,
+                    authSessionLabel = sessionLabel,
                     activeWorkspace = workspace,
                 )
             }
             activeAccountId.value = account?.id
             activeWorkspaceId.value = workspace?.id
+
+            // Non-blocking background token refresh when returning with an existing Supabase session.
+            // Never prevents access to already stored local business data while offline.
+            val refreshToken = sessionStore.supabaseRefreshToken
+            val nowSec = System.currentTimeMillis() / 1000L
+            if (account != null && !refreshToken.isNullOrBlank()) {
+                if (sessionStore.supabaseExpiresAtEpochSec < nowSec + 300L) {
+                    supabaseOAuth.refreshSession(refreshToken)
+                        .onSuccess { fresh ->
+                            sessionStore.supabaseAccessToken = fresh.accessToken
+                            sessionStore.supabaseRefreshToken = fresh.refreshToken
+                            sessionStore.supabaseExpiresAtEpochSec = fresh.expiresAtEpochSec
+                            sessionStore.supabaseUserId = fresh.userId
+                            sessionStore.supabaseUserEmail = fresh.email
+                            _ui.update { it.copy(authSessionLabel = "Google OAuth (Supabase) — verified") }
+                        }
+                        .onFailure {
+                            _ui.update { it.copy(authSessionLabel = "Google OAuth — offline / re-auth needed online") }
+                        }
+                } else {
+                    _ui.update { it.copy(authSessionLabel = "Google OAuth (Supabase) — active session") }
+                }
+            }
         }
 
         // Observe workspaces scoped strictly to active account
@@ -358,9 +392,124 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // --- Supabase Google OAuth 2.0 + PKCE ---
+    fun startGoogleSignIn(context: Context) {
+        if (!supabaseOAuth.isConfigured()) {
+            _ui.update {
+                it.copy(
+                    errorMessage = "Add your public SUPABASE_ANON_KEY in AI Studio Secrets to enable Google Sign-In."
+                )
+            }
+            return
+        }
+        val req = supabaseOAuth.createGoogleSignInRequest()
+        sessionStore.pendingPkceVerifier = req.codeVerifier
+        sessionStore.pendingOAuthState = req.state
+        _ui.update { it.copy(errorMessage = null, statusMessage = null, isBusy = true) }
+
+        supabaseOAuth.openInBrowser(context, req.authorizeUri).fold(
+            onSuccess = {
+                _ui.update { it.copy(isBusy = false) }
+            },
+            onFailure = { e ->
+                sessionStore.clearPendingOAuth()
+                _ui.update {
+                    it.copy(
+                        isBusy = false,
+                        errorMessage = e.message ?: "Could not open browser for Google Sign-In."
+                    )
+                }
+            }
+        )
+    }
+
+    fun handleOAuthCallback(uri: Uri) {
+        if (!supabaseOAuth.isExpectedCallback(uri)) return
+        val expectedState = sessionStore.pendingOAuthState
+        val verifier = sessionStore.pendingPkceVerifier
+        // Single-use PKCE state: clear immediately to prevent replay.
+        sessionStore.clearPendingOAuth()
+
+        when (val result = supabaseOAuth.parseCallback(uri, expectedState)) {
+            is OAuthCallbackResult.Cancelled -> {
+                _ui.update { it.copy(isBusy = false, showRevealSplash = false, errorMessage = result.message) }
+            }
+            is OAuthCallbackResult.Error -> {
+                _ui.update { it.copy(isBusy = false, showRevealSplash = false, errorMessage = result.message) }
+            }
+            is OAuthCallbackResult.Success -> {
+                if (verifier.isNullOrBlank()) {
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            showRevealSplash = false,
+                            errorMessage = "Sign-in session expired. Please tap Continue with Google again."
+                        )
+                    }
+                    return
+                }
+                viewModelScope.launch {
+                    _ui.update { it.copy(isBusy = true, showRevealSplash = false, errorMessage = null) }
+                    supabaseOAuth.exchangeCodeForSession(result.code, verifier).fold(
+                        onSuccess = { session ->
+                            // Persist tokens encrypted via Android Keystore AES-256-GCM
+                            sessionStore.supabaseAccessToken = session.accessToken
+                            sessionStore.supabaseRefreshToken = session.refreshToken
+                            sessionStore.supabaseExpiresAtEpochSec = session.expiresAtEpochSec
+                            sessionStore.supabaseUserId = session.userId
+                            sessionStore.supabaseUserEmail = session.email
+
+                            repo.linkOrCreateOAuthAccount(session.email, session.displayName).fold(
+                                onSuccess = { (acc, workspaces) ->
+                                    val ws = workspaces.firstOrNull()
+                                    sessionStore.activeAccountId = acc.id
+                                    sessionStore.activeWorkspaceId = ws?.id
+                                    activeAccountId.value = acc.id
+                                    activeWorkspaceId.value = ws?.id
+                                    _ui.update {
+                                        it.copy(
+                                            isBusy = false,
+                                            hasExistingAccount = true,
+                                            activeAccount = acc,
+                                            authSessionLabel = "Google OAuth (Supabase) — verified",
+                                            workspaces = workspaces,
+                                            activeWorkspace = ws,
+                                            currentTab = MainTab.HOME,
+                                            statusMessage = "Signed in with Google (${acc.email})."
+                                        )
+                                    }
+                                },
+                                onFailure = { e ->
+                                    _ui.update {
+                                        it.copy(
+                                            isBusy = false,
+                                            errorMessage = e.message ?: "Could not open local workspace for Google account."
+                                        )
+                                    }
+                                }
+                            )
+                        },
+                        onFailure = { e ->
+                            _ui.update {
+                                it.copy(
+                                    isBusy = false,
+                                    errorMessage = e.message ?: "Failed to complete Google Sign-In."
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
     fun signOut() {
-        // Never deletes local business records — clears active session pointer and in-memory cache only.
+        // Best-effort remote session revocation; never deletes local business records.
+        val tokenToRevoke = sessionStore.supabaseAccessToken
         sessionStore.clearSessionOnly()
+        if (!tokenToRevoke.isNullOrBlank()) {
+            viewModelScope.launch { supabaseOAuth.revokeSession(tokenToRevoke) }
+        }
         activeAccountId.value = null
         activeWorkspaceId.value = null
         _ui.update {

@@ -23,17 +23,20 @@ import com.example.ui.components.StatusPill
 import com.example.ui.components.VendraCard
 import com.example.ui.theme.TabularAmountStyle
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PeopleScreen(
     ui: VendraUiState,
     onSaveCustomer: (CustomerEntity) -> Unit,
     onSaveSupplier: (SupplierEntity) -> Unit,
     onSaveStaff: (StaffEntity) -> Unit,
+    onOpenSale: (String) -> Unit,
 ) {
     val ws = ui.activeWorkspace ?: return
     var segment by remember { mutableIntStateOf(0) } // 0=Customers, 1=Suppliers, 2=Staff
     var search by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
+    var selectedCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
 
     val customerBalances = remember(ui.sales) {
         ui.sales.filter { it.customerId != null && it.status != SaleStatus.REFUNDED && it.status != SaleStatus.CANCELLED }
@@ -92,7 +95,7 @@ fun PeopleScreen(
                     } else {
                         items(list, key = { it.id }) { c ->
                             val bal = customerBalances[c.id] ?: 0L
-                            VendraCard(contentPadding = PaddingValues(14.dp)) {
+                            VendraCard(onClick = { selectedCustomer = c }, contentPadding = PaddingValues(14.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     InitialAvatar(c.name)
                                     Column(modifier = Modifier.weight(1f)) {
@@ -218,5 +221,73 @@ fun PeopleScreen(
             },
             dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Cancel") } }
         )
+    }
+
+    selectedCustomer?.let { customer ->
+        val customerSales = remember(ui.sales, customer.id) {
+            ui.sales.filter { it.customerId == customer.id }
+        }
+        val activeSales = customerSales.filter { it.status != SaleStatus.REFUNDED && it.status != SaleStatus.CANCELLED }
+        val totalSpent = activeSales.sumOf { it.totalMinor }
+        val balanceOwed = activeSales.sumOf { (it.totalMinor - it.paidMinor).coerceAtLeast(0L) }
+
+        ModalBottomSheet(onDismissRequest = { selectedCustomer = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    InitialAvatar(customer.name, size = 48.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(customer.name, style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            listOfNotNull(customer.phone.takeIf { it.isNotBlank() }, customer.email.takeIf { it.isNotBlank() }, customer.category).joinToString(" • "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { selectedCustomer = null }) {
+                        Icon(Icons.Rounded.Close, "Close")
+                    }
+                }
+                if (customer.notes.isNotBlank()) {
+                    Text(customer.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    VendraCard(modifier = Modifier.weight(1f), contentPadding = PaddingValues(12.dp)) {
+                        Text("Total Purchased", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(MoneyFormatter.format(totalSpent, ws.baseCurrency), style = TabularAmountStyle)
+                    }
+                    VendraCard(modifier = Modifier.weight(1f), contentPadding = PaddingValues(12.dp)) {
+                        Text("Balance Owed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            MoneyFormatter.format(balanceOwed, ws.baseCurrency),
+                            style = TabularAmountStyle.copy(color = if (balanceOwed > 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
+                        )
+                    }
+                }
+                Text("PURCHASE HISTORY (${customerSales.size})", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (customerSales.isEmpty()) {
+                    Text("No sales recorded for this customer yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    customerSales.take(8).forEach { sale ->
+                        SaleTransactionRow(
+                            sale = sale,
+                            onClick = {
+                                selectedCustomer = null
+                                onOpenSale(sale.id)
+                            },
+                        )
+                    }
+                }
+            }
+        }
     }
 }

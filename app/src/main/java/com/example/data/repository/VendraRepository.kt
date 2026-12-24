@@ -66,6 +66,95 @@ class VendraRepository(
     suspend fun getInvoiceLineItems(invoiceId: String): List<InvoiceLineItemEntity> = dao.getInvoiceLineItems(invoiceId)
     suspend fun hasAnyAccount(): Boolean = dao.countAccounts() > 0
 
+    /**
+     * Links a verified Supabase Google OAuth identity to an existing local account by email
+     * (preserving 100% of existing local workspaces and business records), or creates a new
+     * isolated local account + default workspace. Never stores OAuth tokens or passwords in SQLite.
+     */
+    suspend fun linkOrCreateOAuthAccount(
+        email: String,
+        displayName: String,
+    ): Result<Pair<AccountEntity, List<WorkspaceEntity>>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanEmail = email.trim().lowercase()
+            require(cleanEmail.contains("@")) { "Invalid Google account email." }
+            val existing = dao.getAccountByEmail(cleanEmail)
+            if (existing != null) {
+                val existingWorkspaces = dao.getWorkspacesForAccount(existing.id)
+                if (existingWorkspaces.isNotEmpty()) {
+                    return@runCatching existing to existingWorkspaces
+                }
+                val defaultWs = WorkspaceEntity(
+                    id = newId(),
+                    accountId = existing.id,
+                    name = "${existing.displayName}'s Business",
+                    businessType = "Retail Shop",
+                    baseCurrency = "USD",
+                    secondaryCurrency = "ZiG",
+                    exchangeRateMicros = 26_500_000L,
+                    createdAtUtc = System.currentTimeMillis(),
+                )
+                db.withTransaction {
+                    dao.insertWorkspace(defaultWs)
+                    dao.upsertStaff(
+                        StaffEntity(
+                            id = newId(),
+                            workspaceId = defaultWs.id,
+                            name = existing.displayName,
+                            phone = existing.phone,
+                            role = StaffRole.OWNER,
+                            isActive = true,
+                            createdAtUtc = System.currentTimeMillis(),
+                        )
+                    )
+                }
+                return@runCatching existing to listOf(defaultWs)
+            }
+
+            // Create random unguessable local credential hash (account signs in via Google OAuth)
+            val saltBytes = CryptoEngine.generateSalt()
+            val randomSecret = Base64.encodeToString(CryptoEngine.randomBytes(32), Base64.NO_WRAP)
+            val now = System.currentTimeMillis()
+            val safeName = displayName.trim().ifBlank { cleanEmail.substringBefore("@") }
+
+            val account = AccountEntity(
+                id = newId(),
+                email = cleanEmail,
+                displayName = safeName,
+                phone = "",
+                passwordHash = CryptoEngine.hashPassword(randomSecret, saltBytes),
+                passwordSalt = Base64.encodeToString(saltBytes, Base64.NO_WRAP),
+                createdAtUtc = now,
+            )
+            val workspace = WorkspaceEntity(
+                id = newId(),
+                accountId = account.id,
+                name = "$safeName's Business",
+                businessType = "Retail Shop",
+                baseCurrency = "USD",
+                secondaryCurrency = "ZiG",
+                exchangeRateMicros = 26_500_000L,
+                createdAtUtc = now,
+            )
+            db.withTransaction {
+                dao.insertAccount(account)
+                dao.insertWorkspace(workspace)
+                dao.upsertStaff(
+                    StaffEntity(
+                        id = newId(),
+                        workspaceId = workspace.id,
+                        name = safeName,
+                        phone = "",
+                        role = StaffRole.OWNER,
+                        isActive = true,
+                        createdAtUtc = now,
+                    )
+                )
+            }
+            account to listOf(workspace)
+        }
+    }
+
     // --- Local Account Vault Authentication ---
     suspend fun registerAccount(
         displayName: String,

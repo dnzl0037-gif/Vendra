@@ -309,11 +309,34 @@ fun BackupScreen(
 }
 
 @Composable
-fun PrivacyScreen(onBack: () -> Unit) {
+fun PrivacyScreen(
+    authSessionLabel: String,
+    onBack: () -> Unit,
+    onOpenBackup: () -> Unit,
+) {
     BackHandler(onBack = onBack)
     Column(modifier = Modifier.fillMaxSize()) {
         SubScreenHeader("Privacy & Security", onBack)
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                VendraCard {
+                    Text("Authentication & Session Status", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(authSessionLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Supabase handles Google OAuth tokens encrypted via Android Keystore. Offline sessions remain truthful and never claim online re-verification. Signing out never deletes local business records.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = onOpenBackup, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.EnhancedEncryption, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Export Encrypted Backup (.vendra)")
+                    }
+                }
+            }
             item {
                 VendraCard {
                     Text("Local-First Storage Promise", style = MaterialTheme.typography.titleMedium)

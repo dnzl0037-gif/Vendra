@@ -1,9 +1,11 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.MainTab
 import com.example.ui.MoreSubScreen
 import com.example.ui.VendraViewModel
@@ -30,11 +31,14 @@ import com.example.ui.screens.*
 import com.example.ui.theme.VendraTheme
 
 class MainActivity : ComponentActivity() {
+    private val vm: VendraViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        intent?.data?.let { vm.handleOAuthCallback(it) }
+
         setContent {
-            val vm: VendraViewModel = viewModel()
             val ui by vm.uiState.collectAsStateWithLifecycle()
 
             VendraTheme(themeMode = ui.themeMode) {
@@ -55,6 +59,7 @@ class MainActivity : ComponentActivity() {
                     ui.activeAccount == null || ui.activeWorkspace == null -> {
                         AuthScreen(
                             ui = ui,
+                            onGoogleSignIn = { vm.startGoogleSignIn(this@MainActivity) },
                             onSignIn = vm::signIn,
                             onRegister = vm::registerAccount,
                             onLaunchDemo = vm::launchSampleWorkspace,
@@ -142,6 +147,7 @@ class MainActivity : ComponentActivity() {
                                             onSaveCustomer = vm::saveCustomer,
                                             onSaveSupplier = vm::saveSupplier,
                                             onSaveStaff = vm::saveStaff,
+                                            onOpenSale = vm::openSaleDetail,
                                         )
                                         MainTab.MORE -> when (moreSub) {
                                             MoreSubScreen.Hub -> MoreHubScreen(
@@ -193,7 +199,9 @@ class MainActivity : ComponentActivity() {
                                                 onRestoreBackup = vm::restoreEncryptedBackup,
                                             )
                                             MoreSubScreen.Privacy -> PrivacyScreen(
+                                                authSessionLabel = ui.authSessionLabel,
                                                 onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                onOpenBackup = { vm.openMoreSubScreen(MoreSubScreen.Backup) },
                                             )
                                             MoreSubScreen.Support -> SupportScreen(
                                                 onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
@@ -233,5 +241,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.data?.let { vm.handleOAuthCallback(it) }
     }
 }

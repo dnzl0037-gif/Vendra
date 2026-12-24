@@ -19,6 +19,9 @@ android {
     versionCode = 1
     versionName = "1.0"
 
+    buildConfigField("String", "SUPABASE_URL", "\"https://vvpgexianmenycsqayur.supabase.co\"")
+    buildConfigField("String", "OAUTH_REDIRECT_URI", "\"com.aistudio.vendra.bzklmq://auth/callback\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

@@ -30,6 +30,7 @@ import com.example.ui.theme.VendraThemeExtras
 @Composable
 fun AuthScreen(
     ui: VendraUiState,
+    onGoogleSignIn: () -> Unit,
     onSignIn: (String, String) -> Unit,
     onRegister: (String, String, String, String, String, String, String, Boolean) -> Unit,
     onLaunchDemo: () -> Unit,
@@ -266,6 +267,23 @@ fun AuthScreen(
                 }
             }
 
+            // Supabase Google OAuth Sign-In
+            Button(
+                onClick = onGoogleSignIn,
+                enabled = !ui.isBusy,
+                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("google_signin_button"),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Continue with Google", style = MaterialTheme.typography.labelLarge)
+            }
+
             // Instant Sample Workspace Exploration
             OutlinedButton(
                 onClick = onLaunchDemo,
@@ -289,7 +307,7 @@ fun AuthScreen(
                 ) {
                     Icon(Icons.Rounded.VerifiedUser, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     Text(
-                        text = "Your account credentials are hashed locally with PBKDF2-SHA256 and session keys are protected by Android Keystore. Business records stay solely on this device and do not automatically sync across devices—use Encrypted Backup in More to save a portable copy.",
+                        text = "Google Sign-In uses Supabase Auth with PKCE; tokens stay encrypted via Android Keystore. Local account credentials are hashed with PBKDF2-SHA256. All business records stay strictly on this device and never sync automatically.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

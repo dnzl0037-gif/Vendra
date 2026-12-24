@@ -150,6 +150,34 @@ class SecureSessionStore(context: Context) {
         get() = getDecrypted(KEY_WORKSPACE_ID)
         set(value) = putEncrypted(KEY_WORKSPACE_ID, value)
 
+    var supabaseAccessToken: String?
+        get() = getDecrypted(KEY_SB_ACCESS_TOKEN)
+        set(value) = putEncrypted(KEY_SB_ACCESS_TOKEN, value)
+
+    var supabaseRefreshToken: String?
+        get() = getDecrypted(KEY_SB_REFRESH_TOKEN)
+        set(value) = putEncrypted(KEY_SB_REFRESH_TOKEN, value)
+
+    var supabaseExpiresAtEpochSec: Long
+        get() = getDecrypted(KEY_SB_EXPIRES_AT)?.toLongOrNull() ?: 0L
+        set(value) = putEncrypted(KEY_SB_EXPIRES_AT, if (value > 0L) value.toString() else null)
+
+    var supabaseUserId: String?
+        get() = getDecrypted(KEY_SB_USER_ID)
+        set(value) = putEncrypted(KEY_SB_USER_ID, value)
+
+    var supabaseUserEmail: String?
+        get() = getDecrypted(KEY_SB_USER_EMAIL)
+        set(value) = putEncrypted(KEY_SB_USER_EMAIL, value)
+
+    var pendingPkceVerifier: String?
+        get() = getDecrypted(KEY_PKCE_VERIFIER)
+        set(value) = putEncrypted(KEY_PKCE_VERIFIER, value)
+
+    var pendingOAuthState: String?
+        get() = getDecrypted(KEY_OAUTH_STATE)
+        set(value) = putEncrypted(KEY_OAUTH_STATE, value)
+
     var themeMode: String
         get() = prefs.getString(KEY_THEME_MODE, "LIGHT") ?: "LIGHT"
         set(value) = prefs.edit().putString(KEY_THEME_MODE, value).apply()
@@ -158,9 +186,29 @@ class SecureSessionStore(context: Context) {
         get() = prefs.getBoolean(KEY_SEEN_INTRO, false)
         set(value) = prefs.edit().putBoolean(KEY_SEEN_INTRO, value).apply()
 
-    /** Clears only the active session reference — NEVER deletes local business records. */
+    fun hasSupabaseSession(): Boolean =
+        !supabaseRefreshToken.isNullOrBlank() || !supabaseAccessToken.isNullOrBlank()
+
+    fun clearPendingOAuth() {
+        prefs.edit()
+            .remove(KEY_PKCE_VERIFIER)
+            .remove(KEY_OAUTH_STATE)
+            .apply()
+    }
+
+    /** Clears only authentication credentials and active session pointers — NEVER deletes local business records. */
     fun clearSessionOnly() {
-        prefs.edit().remove(KEY_ACCOUNT_ID).remove(KEY_WORKSPACE_ID).apply()
+        prefs.edit()
+            .remove(KEY_ACCOUNT_ID)
+            .remove(KEY_WORKSPACE_ID)
+            .remove(KEY_SB_ACCESS_TOKEN)
+            .remove(KEY_SB_REFRESH_TOKEN)
+            .remove(KEY_SB_EXPIRES_AT)
+            .remove(KEY_SB_USER_ID)
+            .remove(KEY_SB_USER_EMAIL)
+            .remove(KEY_PKCE_VERIFIER)
+            .remove(KEY_OAUTH_STATE)
+            .apply()
     }
 
     companion object {
@@ -169,6 +217,13 @@ class SecureSessionStore(context: Context) {
         private const val PREFS_NAME = "vendra_secure_session"
         private const val KEY_ACCOUNT_ID = "enc_account_id"
         private const val KEY_WORKSPACE_ID = "enc_workspace_id"
+        private const val KEY_SB_ACCESS_TOKEN = "enc_sb_access_token"
+        private const val KEY_SB_REFRESH_TOKEN = "enc_sb_refresh_token"
+        private const val KEY_SB_EXPIRES_AT = "enc_sb_expires_at"
+        private const val KEY_SB_USER_ID = "enc_sb_user_id"
+        private const val KEY_SB_USER_EMAIL = "enc_sb_user_email"
+        private const val KEY_PKCE_VERIFIER = "enc_pkce_verifier"
+        private const val KEY_OAUTH_STATE = "enc_oauth_state"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_SEEN_INTRO = "seen_intro"
     }
