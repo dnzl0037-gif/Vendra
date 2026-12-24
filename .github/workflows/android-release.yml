@@ -1,0 +1,144 @@
+name: Android Signed Release Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_format:
+        description: "Release output format"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - aab
+          - apk
+          - both
+
+permissions:
+  contents: read
+
+env:
+  EXPECTED_APPLICATION_ID: com.aistudio.vendra.bzklmq
+  EXPECTED_SUPABASE_URL: https://vvpgexianmenycsqayur.supabase.co
+  EXPECTED_REDIRECT_URI: com.aistudio.vendra.bzklmq://auth/callback
+
+jobs:
+  signed-release:
+    name: Build Signed Release (Permanent Keystore Required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Require permanent signing & Supabase credentials
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          MISSING=0
+          if [ -z "${ANDROID_KEYSTORE_BASE64}" ]; then
+            echo "::error::Missing ANDROID_KEYSTORE_BASE64 secret. Refusing to generate a temporary signing key for production release."
+            MISSING=1
+          fi
+          if [ -z "${STORE_PASSWORD}" ]; then
+            echo "::error::Missing STORE_PASSWORD secret."
+            MISSING=1
+          fi
+          if [ -z "${KEY_PASSWORD}" ]; then
+            echo "::error::Missing KEY_PASSWORD secret."
+            MISSING=1
+          fi
+          if [ -z "${SUPABASE_ANON_KEY}" ] || [ "${SUPABASE_ANON_KEY}" = "MY_SUPABASE_ANON_KEY" ]; then
+            echo "::error::Missing or placeholder SUPABASE_ANON_KEY secret."
+            MISSING=1
+          fi
+          if [ "$MISSING" -ne 0 ]; then
+            exit 1
+          fi
+          echo "All required release secrets are present (values redacted)."
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK (API 37 & Build Tools 37.0.0)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-37.0 build-tools;37.0.0 platform-tools"
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x ./gradlew
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare runner-local .env and permanent keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          umask 077
+          printf 'SUPABASE_ANON_KEY=%s\n' "${SUPABASE_ANON_KEY}" > .env
+          echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "$RUNNER_TEMP/vendra-upload.jks"
+          # Verify expected key alias 'upload' matches app/build.gradle.kts signingConfigs.release.keyAlias
+          keytool -list -keystore "$RUNNER_TEMP/vendra-upload.jks" -storepass "${STORE_PASSWORD}" -alias upload > /dev/null
+          echo "Verified permanent release keystore alias 'upload' without printing key material."
+
+      - name: Run unit and Robolectric tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace --console=plain
+
+      - name: Run Android Lint (debug)
+        run: ./gradlew :app:lintDebug --stacktrace --console=plain
+
+      - name: Build signed release AAB
+        if: inputs.build_format == 'aab' || inputs.build_format == 'both'
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/vendra-upload.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew :app:bundleRelease --stacktrace --console=plain
+
+      - name: Build signed release APK
+        if: inputs.build_format == 'apk' || inputs.build_format == 'both'
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/vendra-upload.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --stacktrace --console=plain
+
+      - name: Verify signed release APK identity and signature
+        if: inputs.build_format == 'apk' || inputs.build_format == 'both'
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E "package: name=|sdkVersion:|targetSdkVersion:"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | grep "certificate SHA-256 digest"
+
+      - name: Clean up runner-local secrets and keystore
+        if: always()
+        run: rm -f .env "$RUNNER_TEMP/vendra-upload.jks"
+
+      - name: Upload signed release AAB
+        if: inputs.build_format == 'aab' || inputs.build_format == 'both'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendra-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload signed release APK
+        if: inputs.build_format == 'apk' || inputs.build_format == 'both'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendra-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
