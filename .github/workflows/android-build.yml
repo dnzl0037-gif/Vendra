@@ -2,11 +2,9 @@ name: Android Debug Build & Test
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +23,7 @@ jobs:
   build-and-test:
     name: Test, Lint & Assemble Debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -37,7 +35,7 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK (API 37 & Build Tools 37.0.0)
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: "platforms;android-37.0 build-tools;37.0.0 platform-tools"
@@ -45,108 +43,126 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
-      - name: Validate Gradle & Wrapper setup
+      - name: Configure Gradle dependency caching
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
-      - name: Verify pinned versions and app identity
+      - name: Verify app identity and OAuth callback
+        shell: bash
         run: |
+          set -euo pipefail
           grep -q 'applicationId = "com.aistudio.vendra.bzklmq"' app/build.gradle.kts
           grep -q 'SUPABASE_URL' app/build.gradle.kts
           grep -q 'OAUTH_REDIRECT_URI' app/build.gradle.kts
           grep -q 'android:scheme="com.aistudio.vendra.bzklmq"' app/src/main/AndroidManifest.xml
           grep -q 'android:host="auth"' app/src/main/AndroidManifest.xml
           grep -q 'android:path="/callback"' app/src/main/AndroidManifest.xml
-          echo "Verified applicationId and OAuth deep-link callback configuration."
+          echo "Application ID and OAuth deep-link configuration verified."
 
-      - name: Validate Supabase Auth configuration
+      - name: Validate Supabase public key secret
+        shell: bash
         env:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          CLEAN_KEY=$(printf '%s' "${SUPABASE_ANON_KEY}" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
-          if [ -z "${CLEAN_KEY}" ] || [ "${CLEAN_KEY}" = "MY_SUPABASE_ANON_KEY" ]; then
-            echo "::error::SUPABASE_ANON_KEY secret is missing or still set to the placeholder value. Add the public Supabase anon/publishable key in GitHub Repository Settings -> Secrets and variables -> Actions."
+          set -euo pipefail
+          CLEAN_KEY="$(printf '%s' "${SUPABASE_ANON_KEY:-}" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          if [[ -z "$CLEAN_KEY" || "$CLEAN_KEY" == "MY_SUPABASE_ANON_KEY" ]]; then
+            echo "::error::SUPABASE_ANON_KEY is missing or is still the placeholder. Add the public Supabase anon/publishable key under Settings > Secrets and variables > Actions."
             exit 1
           fi
-          case "${CLEAN_KEY}" in
-            sb_secret_*)
-              echo "::error::Refusing to embed a private Supabase secret key (sb_secret_*) in the Android APK. Use the public anon or publishable key instead."
-              exit 1
-              ;;
-          esac
-          echo "::add-mask::${CLEAN_KEY}"
+          if [[ "$CLEAN_KEY" == sb_secret_* ]]; then
+            echo "::error::A private Supabase secret key must never be embedded in the Android client. Use the public publishable/anon key."
+            exit 1
+          fi
+          echo "::add-mask::$CLEAN_KEY"
           umask 077
-          printf 'SUPABASE_ANON_KEY=%s\n' "${CLEAN_KEY}" > .env
-          echo "Wrote runner-local .env with SUPABASE_ANON_KEY (value redacted)."
+          printf 'SUPABASE_ANON_KEY=%s\n' "$CLEAN_KEY" > .env
+          echo "Supabase public key validated and supplied to this runner (value hidden)."
 
-      - name: Provide debug keystore for debugConfig signing
+      - name: Restore stable debug signing key
+        shell: bash
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "${DEBUG_KEYSTORE_BASE64}" ]; then
-            printf '%s' "${DEBUG_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 -d > debug.keystore
-            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret (preserves update compatibility across CI debug builds)."
+          set -euo pipefail
+          if [[ -n "${DEBUG_KEYSTORE_BASE64:-}" ]]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null
+            echo "Stable CI debug signing key restored."
           else
-            echo "::notice::DEBUG_KEYSTORE_BASE64 secret not set; generating ephemeral debug.keystore for CI debug assembly only. Do not use CI-generated debug APKs to upgrade existing installs signed with a different debug key."
-            keytool -genkeypair \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            echo "::warning::DEBUG_KEYSTORE_BASE64 is not configured. A temporary debug key will be generated; APKs from separate runs may not install as updates over one another."
+            keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Resolve and validate debug dependencies
-        run: ./gradlew :app:dependencies --configuration debugRuntimeClasspath --console=plain > /dev/null
-
+      # Maven Central can temporarily return HTTP 429. Retry Gradle with backoff.
       - name: Run unit and Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace --console=plain
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if ./gradlew :app:testDebugUnitTest --no-configuration-cache --no-daemon --max-workers=2 --stacktrace --console=plain; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "::error::Unit tests failed after 5 attempts. Review the first Gradle error; persistent HTTP 429 may require a later rerun."
+              exit 1
+            fi
+            delay=$((attempt * 20))
+            echo "::warning::Gradle test attempt $attempt failed. Retrying in $delay seconds."
+            sleep "$delay"
+          done
 
-      - name: Run Android Lint (debug)
-        run: ./gradlew :app:lintDebug --stacktrace --console=plain
+      - name: Run Android Lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if ./gradlew :app:lintDebug --no-configuration-cache --no-daemon --max-workers=2 --stacktrace --console=plain; then exit 0; fi
+            if [[ "$attempt" -eq 5 ]]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
 
       - name: Assemble debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace --console=plain
-
-      - name: Verify generated BuildConfig and APK metadata
+        shell: bash
         run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if ./gradlew :app:assembleDebug --no-configuration-cache --no-daemon --max-workers=2 --stacktrace --console=plain; then exit 0; fi
+            if [[ "$attempt" -eq 5 ]]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
+
+      - name: Verify APK, package ID, OAuth configuration and signing
+        shell: bash
+        run: |
+          set -euo pipefail
           BUILD_CONFIG="app/build/generated/source/buildConfig/debug/com/example/BuildConfig.java"
           test -f "$BUILD_CONFIG"
-          grep -q "APPLICATION_ID = \"${EXPECTED_APPLICATION_ID}\"" "$BUILD_CONFIG"
-          grep -q "SUPABASE_URL = \"${EXPECTED_SUPABASE_URL}\"" "$BUILD_CONFIG"
-          grep -q "OAUTH_REDIRECT_URI = \"${EXPECTED_REDIRECT_URI}\"" "$BUILD_CONFIG"
-          if ! grep -Eq 'public static final String SUPABASE_ANON_KEY = "[^"]+";' "$BUILD_CONFIG"; then
-            echo "::error::BuildConfig is missing a non-empty SUPABASE_ANON_KEY."
+          grep -Fq "APPLICATION_ID = \"$EXPECTED_APPLICATION_ID\"" "$BUILD_CONFIG"
+          grep -Fq "SUPABASE_URL = \"$EXPECTED_SUPABASE_URL\"" "$BUILD_CONFIG"
+          grep -Fq "OAUTH_REDIRECT_URI = \"$EXPECTED_REDIRECT_URI\"" "$BUILD_CONFIG"
+          if ! grep -Eq 'SUPABASE_ANON_KEY = "[^"]+";' "$BUILD_CONFIG"; then
+            echo "::error::BuildConfig does not contain the Supabase public key."
             exit 1
           fi
-          if grep -q 'SUPABASE_ANON_KEY = "MY_SUPABASE_ANON_KEY"' "$BUILD_CONFIG"; then
-            echo "::error::BuildConfig compiled with placeholder SUPABASE_ANON_KEY."
-            exit 1
-          fi
-          if grep -q 'SUPABASE_ANON_KEY = "sb_secret_' "$BUILD_CONFIG"; then
-            echo "::error::BuildConfig contains a private Supabase secret key (sb_secret_*)."
+          if grep -q 'SUPABASE_ANON_KEY = "MY_SUPABASE_ANON_KEY"' "$BUILD_CONFIG" || grep -q 'SUPABASE_ANON_KEY = "sb_secret_' "$BUILD_CONFIG"; then
+            echo "::error::BuildConfig contains a placeholder or private Supabase key."
             exit 1
           fi
 
           APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -f "$APK"
-          SIZE=$(stat -c '%s' "$APK")
-          echo "Debug APK size: ${SIZE} bytes"
+          test -s "$APK"
+          BUILD_TOOLS="${ANDROID_HOME:?ANDROID_HOME is not set}/build-tools/37.0.0"
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -F "package: name='$EXPECTED_APPLICATION_ID'"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
 
-          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          if [ -d "$SDK_DIR/build-tools/37.0.0" ]; then
-            BUILD_TOOLS="$SDK_DIR/build-tools/37.0.0"
-          else
-            BUILD_TOOLS=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
-          fi
-          "$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E "package: name=|sdkVersion:|targetSdkVersion:"
-          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | grep "certificate SHA-256 digest"
-
-      - name: Remove runner-local secrets and keystore
+      - name: Remove runner-local secrets
         if: always()
         run: rm -f .env debug.keystore
 
-      - name: Upload debug APK artifact
+      - name: Upload debug APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: vendra-debug-apk
@@ -154,7 +170,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload unit test and lint reports
+      - name: Upload test and lint reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -162,5 +178,5 @@ jobs:
           path: |
             app/build/reports/tests/testDebugUnitTest/
             app/build/reports/lint-results-debug.html
-          if-no-files-found: warn
+          if-no-files-found: ignore
           retention-days: 14
