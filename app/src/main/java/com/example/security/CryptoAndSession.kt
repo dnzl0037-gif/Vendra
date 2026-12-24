@@ -1,0 +1,175 @@
+package com.example.security
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Cryptographic primitives using established JCA/Android Keystore APIs.
+ * Never invents custom cryptography or hardcodes encryption keys.
+ */
+object CryptoEngine {
+    private const val PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA256"
+    const val PASSWORD_ITERATIONS = 65_536
+    const val BACKUP_ITERATIONS = 100_000
+    private const val KEY_LENGTH_BITS = 256
+    private const val GCM_TAG_BITS = 128
+    private const val GCM_IV_BYTES = 12
+    private const val SALT_BYTES = 16
+
+    fun randomBytes(count: Int): ByteArray {
+        val out = ByteArray(count)
+        SecureRandom().nextBytes(out)
+        return out
+    }
+
+    fun generateSalt(): ByteArray = randomBytes(SALT_BYTES)
+
+    fun deriveKey(secret: CharArray, salt: ByteArray, iterations: Int = PASSWORD_ITERATIONS): ByteArray {
+        val spec = PBEKeySpec(secret, salt, iterations, KEY_LENGTH_BITS)
+        return try {
+            SecretKeyFactory.getInstance(PBKDF2_ALGORITHM).generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    fun hashPassword(password: String, salt: ByteArray): String {
+        val derived = deriveKey(password.toCharArray(), salt, PASSWORD_ITERATIONS)
+        return Base64.encodeToString(derived, Base64.NO_WRAP)
+    }
+
+    fun verifyPassword(password: String, saltBase64: String, expectedHashBase64: String): Boolean {
+        val salt = runCatching { Base64.decode(saltBase64, Base64.NO_WRAP) }.getOrNull() ?: return false
+        val expected = runCatching { Base64.decode(expectedHashBase64, Base64.NO_WRAP) }.getOrNull() ?: return false
+        val actual = deriveKey(password.toCharArray(), salt, PASSWORD_ITERATIONS)
+        return MessageDigest.isEqual(actual, expected)
+    }
+
+    fun sha256Hex(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    data class EncryptedPayload(
+        val ivBase64: String,
+        val ciphertextBase64: String,
+    )
+
+    fun encryptAesGcm(plaintext: ByteArray, keyBytes: ByteArray): EncryptedPayload {
+        val iv = randomBytes(GCM_IV_BYTES)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val key = SecretKeySpec(keyBytes, "AES")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        val ciphertext = cipher.doFinal(plaintext)
+        return EncryptedPayload(
+            ivBase64 = Base64.encodeToString(iv, Base64.NO_WRAP),
+            ciphertextBase64 = Base64.encodeToString(ciphertext, Base64.NO_WRAP),
+        )
+    }
+
+    fun decryptAesGcm(ivBase64: String, ciphertextBase64: String, keyBytes: ByteArray): ByteArray {
+        val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
+        val ciphertext = Base64.decode(ciphertextBase64, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val key = SecretKeySpec(keyBytes, "AES")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        return cipher.doFinal(ciphertext)
+    }
+}
+
+/**
+ * Stores sensitive session and UI preference values encrypted with an Android Keystore AES-256-GCM key.
+ */
+class SecureSessionStore(context: Context) {
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun getOrCreateKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(KEY_ALIAS, null)
+        if (existing is SecretKey) return existing
+
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+
+        val keyGen = javax.crypto.KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        keyGen.init(spec)
+        return keyGen.generateKey()
+    }
+
+    private fun putEncrypted(key: String, value: String?) {
+        if (value == null) {
+            prefs.edit().remove(key).apply()
+            return
+        }
+        runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+            val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            val combined = "${Base64.encodeToString(cipher.iv, Base64.NO_WRAP)}:${Base64.encodeToString(encrypted, Base64.NO_WRAP)}"
+            prefs.edit().putString(key, combined).apply()
+        }
+    }
+
+    private fun getDecrypted(key: String): String? {
+        val stored = prefs.getString(key, null) ?: return null
+        return runCatching {
+            val parts = stored.split(":")
+            if (parts.size != 2) return null
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val data = Base64.decode(parts[1], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(data), Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    var activeAccountId: String?
+        get() = getDecrypted(KEY_ACCOUNT_ID)
+        set(value) = putEncrypted(KEY_ACCOUNT_ID, value)
+
+    var activeWorkspaceId: String?
+        get() = getDecrypted(KEY_WORKSPACE_ID)
+        set(value) = putEncrypted(KEY_WORKSPACE_ID, value)
+
+    var themeMode: String
+        get() = prefs.getString(KEY_THEME_MODE, "LIGHT") ?: "LIGHT"
+        set(value) = prefs.edit().putString(KEY_THEME_MODE, value).apply()
+
+    var hasSeenIntroReveal: Boolean
+        get() = prefs.getBoolean(KEY_SEEN_INTRO, false)
+        set(value) = prefs.edit().putBoolean(KEY_SEEN_INTRO, value).apply()
+
+    /** Clears only the active session reference — NEVER deletes local business records. */
+    fun clearSessionOnly() {
+        prefs.edit().remove(KEY_ACCOUNT_ID).remove(KEY_WORKSPACE_ID).apply()
+    }
+
+    companion object {
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val KEY_ALIAS = "vendra_session_master_key"
+        private const val PREFS_NAME = "vendra_secure_session"
+        private const val KEY_ACCOUNT_ID = "enc_account_id"
+        private const val KEY_WORKSPACE_ID = "enc_workspace_id"
+        private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_SEEN_INTRO = "seen_intro"
+    }
+}

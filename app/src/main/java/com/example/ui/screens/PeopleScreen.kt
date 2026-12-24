@@ -1,0 +1,222 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.core.MoneyFormatter
+import com.example.core.PhoneFormatter
+import com.example.core.newId
+import com.example.data.local.*
+import com.example.ui.VendraUiState
+import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.InitialAvatar
+import com.example.ui.components.StatusPill
+import com.example.ui.components.VendraCard
+import com.example.ui.theme.TabularAmountStyle
+
+@Composable
+fun PeopleScreen(
+    ui: VendraUiState,
+    onSaveCustomer: (CustomerEntity) -> Unit,
+    onSaveSupplier: (SupplierEntity) -> Unit,
+    onSaveStaff: (StaffEntity) -> Unit,
+) {
+    val ws = ui.activeWorkspace ?: return
+    var segment by remember { mutableIntStateOf(0) } // 0=Customers, 1=Suppliers, 2=Staff
+    var search by remember { mutableStateOf("") }
+    var showAddDialog by remember { mutableStateOf(false) }
+
+    val customerBalances = remember(ui.sales) {
+        ui.sales.filter { it.customerId != null && it.status != SaleStatus.REFUNDED && it.status != SaleStatus.CANCELLED }
+            .groupBy { it.customerId!! }
+            .mapValues { (_, list) -> list.sumOf { (it.totalMinor - it.paidMinor).coerceAtLeast(0L) } }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("People", style = MaterialTheme.typography.headlineMedium)
+                FilledTonalButton(onClick = { showAddDialog = true }, modifier = Modifier.testTag("add_person_button")) {
+                    Icon(Icons.Rounded.PersonAdd, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(when (segment) { 0 -> "Customer"; 1 -> "Supplier"; else -> "Staff" })
+                }
+            }
+
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                listOf("Customers", "Suppliers", "Staff").forEachIndexed { idx, label ->
+                    SegmentedButton(
+                        selected = segment == idx,
+                        onClick = { segment = idx },
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = 3),
+                    ) { Text(label) }
+                }
+            }
+
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("Search name or phone...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            when (segment) {
+                0 -> {
+                    val list = ui.customers.filter {
+                        val q = search.trim().lowercase()
+                        q.isEmpty() || it.name.lowercase().contains(q) || it.phone.lowercase().contains(q)
+                    }
+                    if (list.isEmpty()) {
+                        item { EmptyStatePanel(Icons.Rounded.People, "No customers yet", "Add customers to track credit balances and receipt history.", "Add Customer", onAction = { showAddDialog = true }) }
+                    } else {
+                        items(list, key = { it.id }) { c ->
+                            val bal = customerBalances[c.id] ?: 0L
+                            VendraCard(contentPadding = PaddingValues(14.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    InitialAvatar(c.name)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(c.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                        Text(c.phone.ifBlank { "No phone" } + " • ${c.category}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        if (bal > 0L) {
+                                            Text(MoneyFormatter.format(bal, ws.baseCurrency), style = TabularAmountStyle.copy(color = MaterialTheme.colorScheme.error))
+                                            Text("Owes", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                        } else {
+                                            StatusPill("Clear")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                1 -> {
+                    val list = ui.suppliers.filter {
+                        val q = search.trim().lowercase()
+                        q.isEmpty() || it.name.lowercase().contains(q) || it.phone.lowercase().contains(q)
+                    }
+                    if (list.isEmpty()) {
+                        item { EmptyStatePanel(Icons.Rounded.LocalShipping, "No suppliers yet", "Save suppliers to link deliveries and wholesale contacts.", "Add Supplier", onAction = { showAddDialog = true }) }
+                    } else {
+                        items(list, key = { it.id }) { s ->
+                            VendraCard(contentPadding = PaddingValues(14.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    InitialAvatar(s.name, containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(s.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                        Text(s.phone.ifBlank { "No phone" } + " • ${s.category}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (s.notes.isNotBlank()) Text(s.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    item {
+                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Text(
+                                    "Local-only staff roster: roles and activity do not automatically sync across separate staff devices.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    items(ui.staff, key = { it.id }) { st ->
+                        VendraCard(contentPadding = PaddingValues(14.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                InitialAvatar(st.name)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(st.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                    Text(StaffRole.summary(st.role), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                StatusPill(StaffRole.label(st.role))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        var name by remember { mutableStateOf("") }
+        var phone by remember { mutableStateOf("") }
+        var email by remember { mutableStateOf("") }
+        var category by remember { mutableStateOf(if (segment == 0) "Regular" else "Wholesale") }
+        var role by remember { mutableStateOf(StaffRole.SALESPERSON) }
+        var notes by remember { mutableStateOf("") }
+        val normalizedPhone = PhoneFormatter.digitsOnly(phone)
+        val isDuplicateCustomer = segment == 0 && normalizedPhone.isNotBlank() &&
+            ui.customers.any { PhoneFormatter.digitsOnly(it.phone) == normalizedPhone }
+
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            title = { Text(when (segment) { 0 -> "Add Customer"; 1 -> "Add Supplier"; else -> "Add Staff Member" }) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true)
+                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone (e.g. 0772...)") }, singleLine = true)
+                    if (isDuplicateCustomer) {
+                        Text("Warning: A customer with this phone number already exists.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    if (segment != 2) {
+                        OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email (optional)") }, singleLine = true)
+                        OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true)
+                        OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, singleLine = true)
+                    } else {
+                        var roleMenu by remember { mutableStateOf(false) }
+                        Box {
+                            OutlinedButton(onClick = { roleMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Role: ${StaffRole.label(role)}")
+                            }
+                            DropdownMenu(expanded = roleMenu, onDismissRequest = { roleMenu = false }) {
+                                StaffRole.all.forEach { r ->
+                                    DropdownMenuItem(text = { Text(StaffRole.label(r)) }, onClick = { role = r; roleMenu = false })
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (name.isBlank()) return@Button
+                    val now = System.currentTimeMillis()
+                    when (segment) {
+                        0 -> onSaveCustomer(CustomerEntity(newId(), ws.id, name.trim(), PhoneFormatter.normalizeZimbabwePhone(phone), email.trim(), category.trim(), notes.trim(), now))
+                        1 -> onSaveSupplier(SupplierEntity(newId(), ws.id, name.trim(), PhoneFormatter.normalizeZimbabwePhone(phone), email.trim(), category.trim(), notes.trim(), now))
+                        else -> onSaveStaff(StaffEntity(newId(), ws.id, name.trim(), PhoneFormatter.normalizeZimbabwePhone(phone), role, true, now))
+                    }
+                    showAddDialog = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Cancel") } }
+        )
+    }
+}

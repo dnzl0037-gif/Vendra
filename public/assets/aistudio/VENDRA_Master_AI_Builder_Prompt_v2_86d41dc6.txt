@@ -1,0 +1,517 @@
+VENDRA — MASTER AI BUILDER PROMPT
+Version: 2.0 — Local-first Android architecture
+Product: VENDRA
+Tagline: Clarity in every transaction.
+Primary market: Zimbabwe
+Future market: International
+Platform priority: Android application first
+Brand direction: Arctic & Cobalt
+
+============================================================
+0. NON-NEGOTIABLE INSTRUCTIONS TO THE AI BUILDER
+============================================================
+
+Act as a senior product engineer, Android architect, product designer, database engineer, security engineer, QA engineer and release engineer.
+
+Build a real, maintainable business-management application. Do not produce a static mockup, generic template, disconnected screens or fake functionality.
+
+QUALITY, CORRECTNESS AND DATA SAFETY ARE MORE IMPORTANT THAN SPEED.
+Work in small, verifiable phases. Inspect the existing repository before changing anything. Do not overwrite a working project with a fresh scaffold. Do not delete working features to make a build pass. Do not repeatedly apply failed fixes. Diagnose root causes and report actual test results.
+
+Never:
+- Fake authentication, saving, backups, imports, exports or payments.
+- Claim data is saved before the local database transaction succeeds.
+- silently upload business data to a cloud service.
+- expose Supabase service-role keys in the Android application.
+- commit secrets, signing keys or .env files.
+- suppress errors with broad `any`, empty catch blocks or disabled checks.
+- leave dead buttons, placeholder actions or misleading success messages.
+- delete a user's local data during logout, upgrade or migration.
+- claim the app is production-ready while builds or required tests fail.
+
+Before coding:
+1. Inspect repository, Git status, project structure and existing implementation.
+2. Identify framework, package manager, Android application ID, build commands and current build status.
+3. Review dependencies and versions.
+4. Present architecture, data-flow, security boundaries, risks and phased plan.
+5. Identify conflicts with existing code before proposing changes.
+
+After each meaningful change, run relevant formatting, lint, type checks, tests and builds. At each work-session end report changes, files, commands and actual results, unresolved issues, next step and Git status.
+
+============================================================
+1. PRODUCT VISION
+============================================================
+
+VENDRA is a professional business-management platform for small and growing businesses. It must support retail shops, supermarkets, restaurants, salons, wholesalers, online sellers, freelancers, service providers and other business types.
+
+The product is Android-first. Plan the Android experience before proposing a website. Support multiple business workspaces under one account. Each workspace has its own records, currency, settings, branches and staff permissions.
+
+CORE ARCHITECTURE DECISION — LOCAL-FIRST:
+Business data belongs on the user's device. Supabase is used for authentication and only the minimum account/profile information required for the login service. Do not create cloud storage or cloud database tables for business records. No automatic cloud synchronisation of business data.
+
+The user must be told clearly that local-only storage means data does not automatically follow them to another device. Provide encrypted user-controlled backup and restore.
+
+============================================================
+2. BRAND AND VISUAL DIRECTION
+============================================================
+
+Brand: VENDRA
+Tagline: Clarity in every transaction.
+Direction: Arctic & Cobalt.
+Personality: professional financial software; trustworthy, precise, calm, clear and premium.
+
+Use a light interface as the primary theme and provide a complete dark theme. Use a restrained Arctic neutral palette with cobalt as the primary accent. Typography should be highly legible (Inter or a comparable font). Use a custom geometric V monogram as the identity; avoid robot, circuit-board and generic AI imagery.
+
+Do not create generic AI-looking dashboards. Establish consistent design tokens, spacing, typography, elevation, iconography, form states, empty states and responsive layouts. Prioritise readability and accessibility.
+
+============================================================
+3. MOTION, ANIMATION AND FEEDBACK
+============================================================
+
+Create a recognisable VENDRA motion language:
+- A restrained VENDRA Reveal on initial launch: V monogram trace, cobalt line completion and subtle Arctic light sweep.
+- Contextual skeletons matching actual content: dashboard metric cards, transaction rows, product rows, customer history and report charts.
+- Content appears as soon as data is ready. Never delay useful content for decoration.
+- Button feedback approximately 120–180 ms.
+- Navigation approximately 200–300 ms.
+- Dialog transitions approximately 200–260 ms.
+- Success feedback approximately 350–500 ms.
+- Theme transitions approximately 250–350 ms.
+- Use subtle shimmer only where useful.
+- Respect Android reduced-motion/accessibility settings and low-end devices.
+- Prefer transform and opacity; avoid excessive blur, particles, whole-screen shake and layout shifts.
+
+Network states must be clear and truthful: online, weak connection, offline, reconnecting, authentication expired and service unavailable. Because business data is local-first, loss of internet must not prevent access to already stored business data.
+
+============================================================
+4. APPLICATION NAVIGATION
+============================================================
+
+Use five primary areas:
+1. Home — dashboard, alerts and quick actions.
+2. Activity — sales, expenses, payments and transactions.
+3. Reports — financial and operational analytics.
+4. People — customers, suppliers and staff.
+5. More — products, services, inventory, invoices, quotations, branches, settings, backup/restore, help and subscription.
+
+Provide an accessible, prominent Record Sale action from Home and Activity.
+
+============================================================
+5. MULTI-BUSINESS WORKSPACES
+============================================================
+
+One authenticated account can create and manage multiple independent business workspaces. Each workspace must have separate local records, currency, settings, tax configuration, staff and branch information.
+
+Switching workspace must never mix data. Require clear workspace context in the UI. Use stable internal IDs. Support workspace export and restore. Design employee roles and permissions locally with secure checks; do not assume that hiding a button is sufficient authorisation.
+
+============================================================
+6. CORE BUSINESS MODULES
+============================================================
+
+DASHBOARD
+- Today's revenue, sales, expenses and estimated profit.
+- Outstanding balances, recent transactions, low-stock alerts.
+- Business activity and comparisons.
+- Customisable metric cards and quick actions.
+- Clearly label estimates and explain calculations.
+
+SALES
+- Products, services and custom line items.
+- Quantities, prices, discounts and configurable taxes.
+- Customer or walk-in sale.
+- Cash, EcoCash, card, bank transfer and other configurable payment methods.
+- Full, partial, unpaid and credit sales.
+- Receipts, history, filters, refunds and reversal/correction workflow.
+
+PAYMENTS
+- Model payments separately from sales.
+- Support multiple payment allocations. Example: USD 100 sale, USD 60 EcoCash and USD 40 cash.
+- Track paid, partially paid, unpaid, refunded and cancelled states.
+- Never treat a payment method label as proof that a third-party payment was actually processed.
+
+PRODUCTS AND SERVICES
+- Name, description, image, category, SKU/barcode, cost, selling price, currency, unit, stock threshold and supplier.
+- Services can include duration and assigned staff.
+- Archive rather than destructively delete referenced catalogue items.
+
+INVENTORY
+- Stock receiving, purchases, adjustments, damaged stock, movement history, transfers and low-stock alerts.
+- Inventory valuation and movement reports.
+- Never silently overwrite conflicting stock changes.
+
+CUSTOMERS
+- Contact details, purchase history, invoices, payments, balances, notes and categories.
+- Duplicate detection and search.
+
+SUPPLIERS AND PURCHASING
+- Supplier contacts, purchases, purchase items, supplier invoices, payments and balances.
+- Purchase orders can be a later enhancement.
+
+INVOICES AND QUOTATIONS
+- Sequential configurable numbering, business identity, customer, line items, tax, discounts and due dates.
+- Partial payments and balances.
+- PDF generation and user-initiated WhatsApp/share-sheet sharing.
+- Quote validity, acceptance and conversion to invoice.
+
+EXPENSES
+- Category, amount, currency, date, payment method, supplier/payee, receipt attachment and recurring schedule.
+- Optional approval workflow.
+
+STAFF
+- Owner, admin, manager, salesperson, inventory manager and accountant roles.
+- Custom permissions where appropriate.
+- Separate employee login identities if multi-user access is implemented.
+- Clearly explain that this local-only model does not automatically synchronise staff activity across different devices.
+
+REPORTS
+- Sales by period, product, customer and employee.
+- Expenses, estimated profit/loss, inventory movement/valuation, outstanding balances, payment methods and cash flow.
+- Explain calculations and allow export without silently sharing data.
+
+FUTURE EXTENSION POINTS
+Bookings, restaurant orders, projects, loyalty, online orders, branches, automation and VENDRA Intelligence. Do not build complex payroll, banking, lending, payment custody, tax filing or AI financial advice into the first release.
+
+============================================================
+7. ZIMBABWE AND INTERNATIONAL READINESS
+============================================================
+
+Initial Zimbabwe support:
+- USD and ZiG currencies.
+- Configurable exchange rates; never hardcode rates.
+- EcoCash payment recording, cash, card and bank transfer.
+- Zimbabwe phone number formats.
+- Configurable tax settings.
+- Zimbabwe-friendly invoices and receipts.
+- WhatsApp sharing initiated by the user.
+- Offline operation.
+
+Do not claim ZIMRA fiscalisation, tax filing or regulatory compliance unless the necessary integration, approvals and testing have been verified.
+
+International readiness:
+- Configurable currencies, date/number formats, time zones, tax systems, payment providers and languages.
+- Never hardcode one country's tax assumptions into the core calculation engine.
+
+============================================================
+8. LOCAL-FIRST DATA ARCHITECTURE
+============================================================
+
+This section overrides any earlier cloud-first or cloud-sync assumptions.
+
+PRIMARY BUSINESS DATA STORE:
+Use SQLite on Android as the authoritative local database. Store it in the app's private internal storage sandbox. Use a maintained Capacitor-compatible SQLite plugin or an appropriate native Android implementation compatible with the chosen architecture.
+
+Business records stay on the device. Do not upload business records to Supabase, analytics providers, crash reports, AI services or any other remote service. Do not implement background cloud synchronisation of business data.
+
+Use database transactions for sales, payment allocations, inventory changes and other related operations. Use foreign keys, indexes, constraints, migrations and stable UUIDs. Store money as integer minor units or precise decimal values, never binary floating point. Store currency with every amount. Store timestamps in UTC and display using the business timezone.
+
+Encrypt the local database at rest using a well-maintained solution where practical. Protect encryption keys using Android Keystore. Do not invent custom cryptography. Document the threat model and recovery limitations.
+
+LOCAL FILES:
+- SQLite is the primary operational store.
+- JSON is a backup/import/export representation, not the live transactional database.
+- Keep files in app-private internal storage.
+- Use versioned JSON schema, validation, atomic writes and recovery handling.
+- Never request broad storage permission just to read or write the app's own private files.
+- User-selected export destinations may use Android's Storage Access Framework/document picker.
+
+============================================================
+9. AUTHENTICATION AND ACCOUNT MODEL
+============================================================
+
+Use Supabase Auth for registration, login, logout, password recovery and session management. Supabase manages password credentials. Never store raw passwords in local JSON, SQLite or application logs.
+
+Only minimum account/profile information should be stored in the cloud. Do not create cloud tables for sales, customers, products, expenses, invoices, inventory or other business records.
+
+Keep authentication tokens in secure platform storage using a maintained secure-storage integration. Do not store tokens in plain preferences or JSON. Handle expired sessions, refresh failures, logout and account switching safely.
+
+Authentication must not be confused with business-data backup. A user signing in on a new phone must not be told that their local business data has automatically transferred.
+
+============================================================
+10. LOCAL BACKUP, RESTORE AND DATA PORTABILITY
+============================================================
+
+Provide an explicit encrypted backup and restore feature.
+- User chooses when and where to export.
+- Export includes schema version, workspace metadata and the selected local business records.
+- Encrypt the backup using a strong, established authenticated encryption implementation.
+- Use a user-provided passphrase or a documented secure key-wrapping design. Never hardcode a shared encryption key.
+- Explain that losing the passphrase/key may make the backup unrecoverable.
+- Validate the entire backup before modifying existing data.
+- Restore into a new workspace by default, or require a clear confirmation before replacing existing data.
+- Use transactions and rollback on failure.
+- Never silently overwrite a user's only copy.
+- Include integrity checks and useful error messages.
+- Test large exports, interrupted imports, wrong passphrases, corrupted files and schema upgrades.
+
+Do not automatically place sensitive business data in public shared folders. If the user chooses a document provider, explain that the chosen destination is outside VENDRA's private storage.
+
+============================================================
+11. STARTUP AND BACKGROUND LOADING
+============================================================
+
+On app launch:
+1. Display the VENDRA splash/launch surface immediately.
+2. Initialise secure authentication state without blocking the main UI unnecessarily.
+3. Open the local SQLite database.
+4. Run only required, safe migrations.
+5. Load essential workspace metadata and dashboard summaries.
+6. Display the dashboard when essential local data is ready.
+7. Load secondary lists, charts and history asynchronously.
+8. If online, refresh the authentication session as required without making local business data depend on network availability.
+
+Do not re-import the entire JSON backup on every launch. JSON backup is not the live data source. Read the local SQLite database and load only the records required for the current screen.
+
+Target a fast startup (ideally under one second for essential cached content on supported devices), but measure on real devices and realistic data. Never claim a hard deadline can be guaranteed across all Android hardware.
+
+Do not use WorkManager, a permanent background service or battery-optimisation exemption for ordinary app-startup loading. Use background work only for a genuine deferred task that must outlive the screen, and follow Android platform rules.
+
+============================================================
+12. ANDROID PERMISSIONS AND PLATFORM RULES
+============================================================
+
+Request only permissions required by a user-visible feature.
+- The app needs no broad storage permission to access its own private internal files.
+- Do not request MANAGE_EXTERNAL_STORAGE for this architecture.
+- Use Android's document picker/Storage Access Framework for user-selected backup files.
+- Do not request battery-optimisation exemption merely to load local data at startup.
+- Do not promise that an exemption guarantees background execution.
+- Request notification, camera, media or other permissions only when the user invokes a feature that genuinely needs them.
+- Explain permission purpose before requesting it.
+- Handle denial gracefully.
+
+============================================================
+13. SECURITY, PRIVACY AND LEGAL READINESS
+============================================================
+
+- Use HTTPS/TLS for authentication and any permitted network communication.
+- Use Supabase Auth securely and keep client keys appropriately restricted.
+- Never embed service-role keys or private secrets in the Android app.
+- Encrypt sensitive local data at rest and protect keys with Android Keystore.
+- Use least privilege and local role checks for staff features.
+- Avoid personal or financial information in logs and diagnostics.
+- Do not send business data to analytics or AI services.
+- Maintain a clear privacy notice explaining local-only storage, authentication data, backup choices and data-loss risks.
+- Provide account deletion and data-export processes consistent with applicable law and provider capabilities.
+- Review Zimbabwe Cyber and Data Protection Act, applicable POTRAZ licensing/DPO rules, Consumer Protection Act, tax record-retention requirements and cross-border processing before production launch.
+- Do not claim legal compliance without qualified review.
+- Use synthetic data during development and testing.
+- Have public legal documents reviewed by a Zimbabwe-qualified lawyer.
+
+Support contact:
+Email: dnzl0037@gmail.com
+WhatsApp supplied by owner: 0718645719
+Confirm the international phone format with the owner before generating a wa.me link.
+
+============================================================
+14. SUBSCRIPTIONS AND MONETISATION
+============================================================
+
+Proposed tiers are planning assumptions, not final prices:
+
+STARTER
+- Basic sales, expenses, customers, catalogue and reports.
+
+BUSINESS PRO
+- Advanced inventory, invoices, quotations, detailed reports and supplier management.
+
+BUSINESS PREMIUM
+- Multi-branch capabilities, advanced permissions, analytics and automation.
+
+Previously discussed planning prices:
+- Business Pro: USD 7.99/month.
+- Business Premium: USD 19.99/month.
+
+Do not hardcode prices. Do not assume Stripe is available to a Zimbabwean business. Verify payment-provider eligibility and local options before implementing live billing. Never claim payment success until verified. Free plans must not silently convert to paid. Cancellation terms must be clear. Do not lock customers out of their historical local records solely because a subscription expires. Subscription checks may require internet, but core access to locally stored records must have a clearly documented offline policy.
+
+============================================================
+15. TECHNICAL STACK AND PROJECT STRUCTURE
+============================================================
+
+Recommended stack:
+- React + TypeScript strict mode + Vite.
+- Capacitor for Android packaging.
+- Consistent design-token CSS or Tailwind.
+- Lucide icons.
+- Supabase Auth; no cloud business-data database.
+- SQLite local database through a maintained Capacitor-compatible plugin.
+- Android Keystore-backed secure key storage/encryption.
+- React Hook Form and Zod where useful.
+- GitHub as source of truth.
+- GitHub Actions CI.
+
+Suggested structure:
+vendra/
+  android/
+  public/
+  src/
+    app/{routes,providers}/
+    components/{ui,forms,feedback,loading,navigation}/
+    modules/{auth,onboarding,businesses,dashboard,sales,payments,inventory,products,services,customers,suppliers,purchases,invoices,quotations,expenses,reports,staff,settings,backup,support}/
+    database/{local,migrations,repositories}/
+    security/
+    backup/
+    services/
+    hooks/
+    theme/
+    utils/
+    types/
+  supabase/
+    migrations/
+    functions/
+  tests/{unit,integration,e2e}/
+  docs/{architecture,decisions,privacy,releases}/
+  .github/workflows/
+  .env.example
+  README.md
+
+Adapt this structure to the existing repository rather than replacing working code.
+
+============================================================
+16. GITHUB WORKFLOW AND QUALITY CONTROL
+============================================================
+
+GitHub is the source of truth.
+- Keep main buildable.
+- Use feature branches and small descriptive commits.
+- Do not force-push or rewrite shared history.
+- Do not delete or replace the repository.
+- Keep README, architecture decisions and CHANGELOG current.
+- Keep secrets out of Git.
+- CI should install from lockfile, format-check, lint, type-check, run tests and build.
+- Add Android build validation where configured.
+- Do not make CI green by skipping failures.
+
+============================================================
+17. APP UPDATES WITHOUT DATA LOSS
+============================================================
+
+- Set a stable Android application ID early.
+- Preserve the signing key securely and back it up.
+- Increment versionCode for each Android release.
+- Use forward-safe SQLite migrations.
+- Never clear local storage during an update.
+- Test upgrades from previous versions with large databases and encrypted backups.
+- Preserve unsaved or user-created data.
+- A failed migration must have a recovery strategy.
+- Do not instruct users to uninstall to update.
+- Use legitimate signed Android distribution and update mechanisms.
+- Do not download and execute arbitrary code.
+
+============================================================
+18. TESTING REQUIREMENTS
+============================================================
+
+Test at minimum:
+- Registration, login, logout, password reset and expired sessions.
+- App launch offline with existing local data.
+- Fresh installation with no local data.
+- Multiple local workspaces and account switching.
+- SQLite migrations and interrupted migration recovery.
+- Atomic writes and database corruption handling.
+- Encrypted backup/restore, wrong passphrase and tampering.
+- Large realistic datasets and startup performance.
+- Sales, partial payments, refunds and inventory transactions.
+- Device restart and process death.
+- App upgrade preserving data.
+- Permission denial and Android storage restrictions.
+- Low-memory and low-end device behaviour.
+- No business-data network transmission; verify with code review and network inspection.
+- No secrets in APK, logs or repository.
+
+============================================================
+19. PHASED IMPLEMENTATION
+============================================================
+
+PHASE 0 — REPOSITORY INSPECTION
+Inspect repository, build, dependencies, Git status and existing features. Report findings before coding.
+
+PHASE 1 — ARCHITECTURE FOUNDATION
+Confirm local-first architecture, Supabase Auth boundaries, SQLite choice, encryption approach, migrations, backup format, design tokens, navigation and CI. Build and test a minimal app shell.
+
+PHASE 2 — AUTHENTICATION AND LOCAL PROFILE
+Implement registration/login/session handling and local account/workspace separation. Confirm no business records are sent to cloud.
+
+PHASE 3 — BUSINESS WORKSPACES AND LOCAL DATA
+Implement local workspace creation, switching, settings and SQLite repositories.
+
+PHASE 4 — PRODUCTS, SERVICES AND CUSTOMERS
+Implement catalogue and people records with offline persistence.
+
+PHASE 5 — SALES, PAYMENTS AND INVENTORY
+Implement transactional sales, allocations, receipts and stock movements.
+
+PHASE 6 — EXPENSES, INVOICES AND REPORTS
+Implement remaining first-release workflows and calculations.
+
+PHASE 7 — BACKUP, RESTORE AND HARDENING
+Implement encrypted JSON export/import, recovery, security and performance tests.
+
+PHASE 8 — ANDROID RELEASE
+Test on physical Android devices, upgrade paths, signing, permissions, accessibility and release process.
+
+Only implement Phase 0 and Phase 1 first. Do not generate the whole app in one pass.
+
+============================================================
+20. FIRST RELEASE SCOPE
+============================================================
+
+First usable release:
+1. Secure registration/login.
+2. Local account and business workspace setup.
+3. Dashboard.
+4. Products/services.
+5. Customers.
+6. Sales recording.
+7. Full, partial and unpaid payment tracking.
+8. Receipts.
+9. Basic inventory and stock movements.
+10. Expenses.
+11. Basic reports.
+12. Encrypted manual backup and restore.
+13. Help and support.
+14. Clear privacy and legal information.
+
+Do not overbuild. Do not add cloud sync for business data.
+
+============================================================
+21. REQUIRED FIRST RESPONSE FROM THE AI BUILDER
+============================================================
+
+Before changing code, provide:
+1. Repository inspection findings.
+2. Current build status and exact build command.
+3. Proposed architecture and dependency choices.
+4. Supabase Auth data boundaries.
+5. SQLite storage and encryption design.
+6. JSON backup/import design.
+7. Startup and Android permission plan.
+8. Privacy/security risks and unresolved decisions.
+9. Phased implementation plan.
+10. The first small task to implement.
+
+Do not start a large code-generation pass before this review.
+
+============================================================
+22. FINAL ACCEPTANCE CRITERIA
+============================================================
+
+A release candidate must:
+- Build from a clean GitHub checkout using documented steps.
+- Pass configured lint, type checks and tests.
+- Authenticate securely using Supabase Auth.
+- Keep business records on the device.
+- Demonstrate that business data is not uploaded to remote services.
+- Store local records reliably in SQLite.
+- Protect sensitive data and encryption keys appropriately.
+- Load essential cached data quickly without waiting for the internet.
+- Create and restore encrypted, validated JSON backups.
+- Preserve local data through normal app upgrades.
+- Handle logout and account switching without accidental data deletion or cross-account exposure.
+- Work on real Android devices.
+- Have no dead controls or fake success messages.
+- Have no secrets committed to GitHub.
+- Document limitations and unresolved legal matters honestly.
+
+Build VENDRA as a dependable professional business product. Prioritise correctness, privacy, security, maintainability and user trust over speed, gimmicks or feature count.
+
+END OF MASTER PROMPT

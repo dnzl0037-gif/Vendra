@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">VENDRA</string>
+    <string name="tagline">Clarity in every transaction.</string>
+    <string name="local_first_badge">On-device only</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_activity">Activity</string>
+    <string name="nav_reports">Reports</string>
+    <string name="nav_people">People</string>
+    <string name="nav_more">More</string>
+    <string name="action_record_sale">Record Sale</string>
+    <string name="action_add_expense">Add Expense</string>
+    <string name="action_new_invoice">New Invoice</string>
+    <string name="action_add_product">Add Product</string>
+    <string name="action_add_customer">Add Customer</string>
+    <string name="support_email">dnzl0037@gmail.com</string>
+    <string name="support_whatsapp_raw">0718645719</string>
+</resources>

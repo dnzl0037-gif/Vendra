@@ -1,0 +1,6 @@
+{
+  "name": "VENDRA",
+  "description": "Local-first Android business management for sales, inventory, payments, invoicing, and encrypted backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

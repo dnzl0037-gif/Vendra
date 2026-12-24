@@ -1,0 +1,237 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.MainTab
+import com.example.ui.MoreSubScreen
+import com.example.ui.VendraViewModel
+import com.example.ui.components.VendraRevealSplash
+import com.example.ui.screens.*
+import com.example.ui.theme.VendraTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val vm: VendraViewModel = viewModel()
+            val ui by vm.uiState.collectAsStateWithLifecycle()
+
+            VendraTheme(themeMode = ui.themeMode) {
+                val snackbarHostState = remember { SnackbarHostState() }
+
+                LaunchedEffect(ui.statusMessage, ui.errorMessage) {
+                    val msg = ui.errorMessage ?: ui.statusMessage
+                    if (msg != null && ui.activeAccount != null) {
+                        snackbarHostState.showSnackbar(msg)
+                        vm.clearBannerMessages()
+                    }
+                }
+
+                when {
+                    ui.showRevealSplash -> {
+                        VendraRevealSplash(onFinished = vm::finishRevealSplash)
+                    }
+                    ui.activeAccount == null || ui.activeWorkspace == null -> {
+                        AuthScreen(
+                            ui = ui,
+                            onSignIn = vm::signIn,
+                            onRegister = vm::registerAccount,
+                            onLaunchDemo = vm::launchSampleWorkspace,
+                            onClearError = vm::clearBannerMessages,
+                        )
+                    }
+                    else -> {
+                        val showBottomBar = ui.currentTab != MainTab.MORE || ui.moreSubScreen == MoreSubScreen.Hub
+                        val showRecordSaleFab = ui.currentTab == MainTab.HOME || ui.currentTab == MainTab.ACTIVITY
+
+                        Scaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            containerColor = MaterialTheme.colorScheme.background,
+                            snackbarHost = { SnackbarHost(snackbarHostState) },
+                            floatingActionButton = {
+                                if (showRecordSaleFab) {
+                                    ExtendedFloatingActionButton(
+                                        onClick = { vm.openRecordSale(true) },
+                                        icon = { Icon(Icons.Rounded.PointOfSale, contentDescription = null) },
+                                        text = { Text("Record Sale") },
+                                        shape = RoundedCornerShape(16.dp),
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.testTag("fab_record_sale"),
+                                    )
+                                }
+                            },
+                            bottomBar = {
+                                if (showBottomBar) {
+                                    NavigationBar(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                        tonalElevation = 0.dp,
+                                    ) {
+                                        MainTab.entries.forEach { tab ->
+                                            val selected = ui.currentTab == tab
+                                            val icon = when (tab) {
+                                                MainTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                                                MainTab.ACTIVITY -> if (selected) Icons.AutoMirrored.Rounded.ReceiptLong else Icons.AutoMirrored.Outlined.ReceiptLong
+                                                MainTab.REPORTS -> if (selected) Icons.Rounded.BarChart else Icons.Outlined.BarChart
+                                                MainTab.PEOPLE -> if (selected) Icons.Rounded.People else Icons.Outlined.People
+                                                MainTab.MORE -> if (selected) Icons.Rounded.GridView else Icons.Outlined.GridView
+                                            }
+                                            NavigationBarItem(
+                                                selected = selected,
+                                                onClick = { vm.selectTab(tab) },
+                                                icon = { Icon(icon, contentDescription = tab.label) },
+                                                label = { Text(tab.label, maxLines = 1) },
+                                                modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                        ) { innerPadding ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding)
+                            ) {
+                                AnimatedContent(
+                                    targetState = ui.currentTab to ui.moreSubScreen,
+                                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                    label = "vendra_main_content",
+                                ) { (tab, moreSub) ->
+                                    when (tab) {
+                                        MainTab.HOME -> HomeScreen(
+                                            ui = ui,
+                                            onSwitchWorkspace = vm::switchWorkspace,
+                                            onOpenRecordSale = { vm.openRecordSale(true) },
+                                            onOpenSale = vm::openSaleDetail,
+                                            onNavigateMore = vm::openMoreSubScreen,
+                                            onOpenActivity = { vm.selectTab(MainTab.ACTIVITY) },
+                                        )
+                                        MainTab.ACTIVITY -> ActivityScreen(
+                                            ui = ui,
+                                            onOpenSale = vm::openSaleDetail,
+                                            onOpenRecordSale = { vm.openRecordSale(true) },
+                                        )
+                                        MainTab.REPORTS -> ReportsScreen(
+                                            ui = ui,
+                                            onExportSalesCsv = vm::exportSalesCsv,
+                                        )
+                                        MainTab.PEOPLE -> PeopleScreen(
+                                            ui = ui,
+                                            onSaveCustomer = vm::saveCustomer,
+                                            onSaveSupplier = vm::saveSupplier,
+                                            onSaveStaff = vm::saveStaff,
+                                        )
+                                        MainTab.MORE -> when (moreSub) {
+                                            MoreSubScreen.Hub -> MoreHubScreen(
+                                                ui = ui,
+                                                onNavigate = vm::openMoreSubScreen,
+                                                onSignOut = vm::signOut,
+                                            )
+                                            MoreSubScreen.Products -> ProductsScreen(
+                                                ui = ui,
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                onSaveProduct = vm::saveProduct,
+                                                onToggleArchive = vm::setProductArchived,
+                                            )
+                                            MoreSubScreen.Inventory -> InventoryScreen(
+                                                ui = ui,
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                onAdjustStock = vm::adjustStock,
+                                            )
+                                            MoreSubScreen.Invoices -> InvoicesScreen(
+                                                ui = ui,
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                onCreate = vm::createInvoiceOrQuote,
+                                                onConvertQuote = vm::convertQuoteToInvoice,
+                                                onMarkPaid = vm::markInvoicePaid,
+                                                onSharePdf = vm::loadInvoiceLinesAndSharePdf,
+                                            )
+                                            MoreSubScreen.Expenses -> ExpensesScreen(
+                                                ui = ui,
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                onSaveExpense = vm::saveExpense,
+                                                onDeleteExpense = vm::deleteExpense,
+                                            )
+                                            MoreSubScreen.Workspaces -> WorkspacesScreen(
+                                                ui = ui,
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                onSwitch = vm::switchWorkspace,
+                                                onCreate = vm::createWorkspace,
+                                            )
+                                            MoreSubScreen.Settings -> SettingsScreen(
+                                                ui = ui,
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                onThemeChange = vm::setThemeMode,
+                                                onSaveWorkspace = vm::updateWorkspace,
+                                            )
+                                            MoreSubScreen.Backup -> BackupScreen(
+                                                ui = ui,
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                onExportBackup = vm::exportEncryptedBackup,
+                                                onRestoreBackup = vm::restoreEncryptedBackup,
+                                            )
+                                            MoreSubScreen.Privacy -> PrivacyScreen(
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                            )
+                                            MoreSubScreen.Support -> SupportScreen(
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                            )
+                                            MoreSubScreen.Plans -> PlansScreen(
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Record Sale Modal Sheet
+                        if (ui.showRecordSaleSheet) {
+                            RecordSaleSheet(
+                                ui = ui,
+                                onDismiss = { vm.openRecordSale(false) },
+                                onSubmit = { customer, items, discount, payments, notes ->
+                                    vm.recordSale(customer, items, discount, payments, notes)
+                                },
+                            )
+                        }
+
+                        // Receipt / Payment Detail Modal Sheet
+                        val selectedSale = ui.selectedSaleId?.let { id -> ui.sales.find { it.id == id } }
+                        if (selectedSale != null) {
+                            SaleDetailSheet(
+                                ui = ui,
+                                sale = selectedSale,
+                                onDismiss = { vm.openSaleDetail(null) },
+                                onAddPayment = vm::addPaymentToSale,
+                                onRefund = vm::refundSale,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

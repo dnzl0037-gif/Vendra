@@ -1,0 +1,418 @@
+VENDRA — LOCAL STORAGE AND AUTHENTICATION IMPLEMENTATION PROMPT
+Version: 1.0
+Purpose: Separate technical specification for local-only business data and Supabase authentication.
+
+============================================================
+0. CORE REQUIREMENT
+============================================================
+
+Implement a LOCAL-FIRST Android architecture.
+
+Supabase is used for:
+- Account registration.
+- Login and logout.
+- Password recovery.
+- Authentication session management.
+- Minimum account/profile metadata only when required.
+
+The user's business data stays on their Android device. This includes:
+- Business workspaces and settings.
+- Products and services.
+- Customers and suppliers.
+- Sales and sale items.
+- Payments and allocations.
+- Inventory and stock movements.
+- Expenses.
+- Invoices and quotations.
+- Reports derived from local records.
+- Staff and locally managed permissions where supported.
+
+Do not upload these records to Supabase or another cloud service. Do not add automatic cloud synchronisation. Do not send local business records to analytics, advertising, crash-reporting or AI services.
+
+============================================================
+1. SUPABASE AUTHENTICATION SETUP
+============================================================
+
+Use Supabase Auth. Never create a custom password table.
+
+Supabase's managed auth.users records are the identity/authentication source. Passwords must be handled by Supabase Auth and must never be stored in the app's JSON backup or local business database.
+
+Optional minimal public profile table:
+
+SQL:
+
+create table public.profiles (
+    id uuid primary key references auth.users(id) on delete cascade,
+    display_name text,
+    created_at timestamptz not null default now()
+);
+
+alter table public.profiles enable row level security;
+
+create policy "Users can view their own profile"
+on public.profiles
+for select
+to authenticated
+using (auth.uid() = id);
+
+create policy "Users can create their own profile"
+on public.profiles
+for insert
+to authenticated
+with check (auth.uid() = id);
+
+create policy "Users can update their own profile"
+on public.profiles
+for update
+to authenticated
+using (auth.uid() = id)
+with check (auth.uid() = id);
+
+This table is optional. If no extra profile fields are needed, use Supabase Auth user metadata carefully and omit the public table.
+
+Do not create cloud tables for:
+- businesses
+- products
+- customers
+- suppliers
+- sales
+- sale_items
+- payments
+- inventory
+- stock_movements
+- expenses
+- invoices
+- quotations
+- business reports
+- staff business records
+
+Keep the Supabase client configuration in environment variables:
+VITE_SUPABASE_URL
+VITE_SUPABASE_ANON_KEY
+
+The public/anon key may be included in a client app when correctly configured; never include the service-role key in Android, source code or client bundles. Keep secrets out of Git and document setup in .env.example using placeholder values only.
+
+============================================================
+2. AUTH SESSION SECURITY
+============================================================
+
+- Use the supported Supabase client session flow.
+- Store refresh/session credentials only through a maintained secure-storage integration appropriate for Capacitor/Android.
+- Do not place tokens in plaintext JSON, ordinary business tables, logs or exported backups.
+- Do not log passwords, OTPs, access tokens, refresh tokens or encryption keys.
+- Handle token refresh, expired sessions, revoked sessions, network failure and password reset.
+- Do not require an internet connection to open already stored local business data after a previously authenticated user has established a trusted local session, subject to a clearly documented account-security policy.
+- Do not falsely claim that an offline session has been freshly verified by Supabase.
+- Provide a clear state when online reauthentication is required.
+- On logout, remove authentication credentials securely, but do not automatically erase local business data.
+- Before removing local account data, require an explicit, clearly worded user action and offer backup/export.
+- Prevent one account from seeing another account's local data on a shared device.
+
+Define and test a policy for first login, returning login, offline app launch, expired session, logout and account switching. Never weaken authentication merely to make offline access appear seamless.
+
+============================================================
+3. ANDROID PRIVATE STORAGE
+============================================================
+
+Store the live local database in the app's private internal storage sandbox, for example:
+
+/data/user/0/<application-id>/databases/vendra.db
+
+Private app files may also be stored under:
+
+/data/user/0/<application-id>/files/
+
+The exact path is controlled by Android and must be obtained through the platform APIs. Do not hardcode a device-specific path.
+
+Use app-private storage so other ordinary applications cannot read the files. Do not store the live database in a public Downloads folder or shared Android/data location.
+
+No broad storage permission is required to read or write the app's own private files.
+
+Use Android's Storage Access Framework/document picker when the user explicitly exports a backup to, or imports a backup from, a user-selected location.
+
+============================================================
+4. SQLITE IS THE LIVE DATABASE
+============================================================
+
+Use SQLite as the primary operational data store. Use a maintained Capacitor-compatible SQLite plugin or native Android implementation that is compatible with the existing project.
+
+Do not use one large JSON file as the live database. JSON files are for backup/import/export only.
+
+Database requirements:
+- Versioned schema and migration system.
+- Foreign keys enabled.
+- Appropriate indexes and unique constraints.
+- Stable UUID primary keys.
+- Business/workspace ownership boundaries.
+- Transactions for related writes.
+- Safe handling of process termination and low storage.
+- Repository/data-access layer separate from UI components.
+- Parameterised queries; never concatenate untrusted SQL.
+- Money stored as integer minor units or precise decimal values, never floating point.
+- Store currency alongside each monetary amount.
+- Store timestamps in UTC and render in the configured business timezone.
+- Avoid destructive migrations.
+- Never silently overwrite a conflicting financial or stock record.
+
+Suggested local tables:
+- local_accounts
+- businesses
+- business_settings
+- branches
+- local_members
+- local_roles
+- local_permissions
+- categories
+- products
+- services
+- customers
+- suppliers
+- sales
+- sale_items
+- payments
+- payment_allocations
+- refunds
+- stock_levels
+- stock_movements
+- purchases
+- purchase_items
+- expenses
+- expense_categories
+- invoices
+- invoice_items
+- quotations
+- quotation_items
+- audit_logs
+- app_settings
+- schema_metadata
+
+Adjust the schema to the implemented feature scope. Do not create unused tables just to make the schema look comprehensive.
+
+============================================================
+5. ENCRYPTION AT REST
+============================================================
+
+Protect sensitive local business information.
+
+- Prefer a well-maintained SQLite encryption solution suitable for the chosen Capacitor/native stack.
+- Use Android Keystore to protect key-encryption material where supported.
+- Do not invent a cryptographic algorithm.
+- Do not hardcode encryption keys or passwords.
+- Do not store keys beside the encrypted database in plaintext.
+- Define what happens if a device is restored, migrated, reset or loses Keystore material.
+- Explain that Android Keystore keys may be device-bound and that backups need a separately recoverable encryption design.
+- Ensure temporary exports and import files are protected and cleaned up safely.
+- Never log key material.
+
+Document the chosen library, algorithm/mode, key lifecycle, backup-key strategy, known limitations and tests. If the selected framework cannot safely provide the required encryption, explain the gap before implementation.
+
+============================================================
+6. JSON BACKUP AND RESTORE
+============================================================
+
+Create a versioned JSON representation for user-controlled backup and restore. The JSON backup must be encrypted before it is written to an export destination.
+
+Example logical structure before encryption:
+
+{
+  "format": "vendra-backup",
+  "schemaVersion": 1,
+  "createdAt": "ISO-8601 timestamp",
+  "appVersion": "version",
+  "workspaces": [],
+  "records": {
+    "businesses": [],
+    "products": [],
+    "services": [],
+    "customers": [],
+    "suppliers": [],
+    "sales": [],
+    "saleItems": [],
+    "payments": [],
+    "paymentAllocations": [],
+    "stockLevels": [],
+    "stockMovements": [],
+    "expenses": [],
+    "invoices": [],
+    "invoiceItems": [],
+    "quotations": [],
+    "quotationItems": []
+  }
+}
+
+This is a logical illustration. The actual schema must match the implemented local database.
+
+Backup rules:
+- Never include passwords, access tokens, refresh tokens, Supabase secrets or Keystore key material.
+- Include schema version and integrity metadata.
+- Encrypt using a reputable authenticated encryption implementation.
+- Use a user-provided passphrase or a documented secure key-wrapping approach.
+- Never hardcode a shared encryption password.
+- Clearly warn the user that a lost backup passphrase may make the backup unrecoverable.
+- Validate format, schema, integrity and relationships before import.
+- Reject malformed or tampered files.
+- Do not overwrite the existing database before full validation.
+- Use a transaction or staged restore with rollback.
+- Default to restoring as a new workspace when practical.
+- Require explicit confirmation before replacing existing data.
+- Preserve the original data if import fails.
+- Test wrong passphrase, corrupted file, unsupported version, duplicate IDs, interrupted import and large backup.
+
+Use a suitable extension such as .vendra for encrypted backups, or another clearly documented extension. Do not leave an unencrypted business JSON file in a shared folder.
+
+============================================================
+7. STARTUP LOADING — FAST AND NON-BLOCKING
+============================================================
+
+When the app opens:
+1. Render the launch/splash UI immediately.
+2. Initialise the local database asynchronously.
+3. Check schema version and perform only necessary migrations.
+4. Resolve the last active local account/workspace safely.
+5. Load essential dashboard data from SQLite.
+6. Display the dashboard as soon as essential local data is ready.
+7. Load secondary data such as long transaction history and detailed reports in the background.
+8. Refresh the Supabase authentication session when network access is available, without making local data depend on that request.
+
+Important:
+- Do not read and import the JSON backup on every app launch.
+- JSON is not the live source of truth.
+- Query SQLite repositories for current data.
+- Do not run database work on the UI/main thread.
+- Do not load every historical record merely to display the dashboard.
+- Use indexed summary queries and pagination.
+- Cache derived summaries carefully and invalidate them when relevant records change.
+- Display a truthful loading/recovery state if the local database is unavailable.
+- Never show fake or stale figures as if they were current without indicating their status.
+
+Performance target: aim for essential cached content to appear in under one second on supported devices, measured with realistic datasets and physical Android hardware. This is a target, not a universal guarantee.
+
+============================================================
+8. BACKGROUND EXECUTION AND BATTERY
+============================================================
+
+Do not request battery-optimisation exemption for normal app startup or reading the app's own database.
+
+Do not use a permanent foreground service or WorkManager merely to make startup loading happen. Startup loading should happen when the app process is active.
+
+Use WorkManager only for genuine deferrable work that must continue after the screen closes, and only if such a feature is later introduced. Follow Android restrictions and communicate clearly that Android controls background scheduling.
+
+Do not promise that background work will always run immediately or before a fixed deadline.
+
+============================================================
+9. ANDROID PERMISSIONS
+============================================================
+
+Do not request:
+- MANAGE_EXTERNAL_STORAGE.
+- Broad legacy storage permission.
+- Battery optimisation exemption for ordinary local data loading.
+
+Use app-private internal storage without prompting the user.
+
+Use Android's document picker for user-selected backup import/export.
+
+Request other permissions only when the user invokes a feature that genuinely requires them. Explain why the permission is needed and handle denial without crashing or blocking unrelated functionality.
+
+============================================================
+10. DATA ISOLATION, LOGOUT AND ACCOUNT SWITCHING
+============================================================
+
+- Partition local records by stable local account ID and business workspace ID.
+- Verify ownership in repository methods, not only in UI filters.
+- Do not allow one signed-in account to access another account's workspaces accidentally.
+- Keep a clear local account-to-workspace index.
+- When switching accounts, close/release active database handles as needed and reinitialise the correct account context.
+- Logout removes authentication credentials but does not silently delete local business records.
+- Provide a separate explicit option to remove local account data, with clear warning and backup opportunity.
+- Handle shared-device scenarios.
+- Never expose a previous user's cached dashboard while a different account is active.
+
+============================================================
+11. NETWORK PRIVACY VERIFICATION
+============================================================
+
+The application must not transmit business records.
+
+Permitted network traffic:
+- Supabase Auth registration/login/session/password recovery.
+- Minimum profile metadata if the feature is enabled.
+- App update checks or other explicitly disclosed operational services, without business records.
+
+Prohibited unless the user explicitly approves a separately designed future feature:
+- Uploading sales, customers, products, inventory, expenses or invoices.
+- Automatic cloud backups.
+- Cloud business-data synchronisation.
+- Sending local data to analytics or AI endpoints.
+- Uploading diagnostic logs containing business or personal data.
+
+Test network behaviour using code review, dependency review and traffic inspection. Document every network destination and payload category. If a dependency transmits telemetry, disable it where possible or disclose and obtain appropriate consent.
+
+============================================================
+12. ERROR HANDLING AND RECOVERY
+============================================================
+
+Handle separately:
+- No local database yet.
+- Database open failure.
+- Database corruption.
+- Migration failure.
+- Insufficient device storage.
+- Encryption key unavailable.
+- Authentication expired.
+- Supabase unavailable.
+- Offline state.
+- Invalid backup.
+- Wrong backup passphrase.
+- Unsupported backup schema.
+- Interrupted restore.
+
+Never delete a database automatically to recover from an error. Preserve the original file, offer a safe recovery/backup route where possible and explain what happened in plain language.
+
+============================================================
+13. TEST PLAN
+============================================================
+
+Required automated and manual tests:
+- Fresh install and first account registration.
+- Login and returning login.
+- Open app offline with existing local records.
+- Expired/revoked auth session.
+- Logout without accidental data deletion.
+- Account switching and local data isolation.
+- Multiple business workspaces.
+- Process death during a write.
+- Device restart.
+- Database migrations from earlier versions.
+- Corruption detection and recovery.
+- Encryption and key lifecycle.
+- Backup export/import and wrong passphrase.
+- Tampered and malformed backup.
+- Interrupted restore rollback.
+- Large realistic datasets.
+- Startup timing on physical Android devices.
+- Permission denial.
+- App upgrade preserving database and backups.
+- Network inspection proving business data is not transmitted.
+
+Report each test as PASS, FAIL or NOT TESTED. Do not fabricate results.
+
+============================================================
+14. REQUIRED IMPLEMENTATION REPORT
+============================================================
+
+Before coding, inspect the existing repository and report:
+1. Current app framework and Android integration.
+2. Existing Supabase setup and auth state.
+3. Existing local storage/database implementation.
+4. Recommended SQLite and encryption libraries, with compatibility evidence.
+5. Secure auth-session storage approach.
+6. Exact local database path strategy using Android APIs.
+7. JSON backup encryption and restore design.
+8. Startup sequence and performance measurement plan.
+9. Permissions that are genuinely required.
+10. Phased implementation plan.
+
+Implement only the first small approved phase. Build and test before proceeding.
+
+END OF LOCAL STORAGE AND AUTHENTICATION PROMPT
