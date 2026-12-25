@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.TrendGranularity
+import com.example.ui.DashboardPeriod
 import com.example.ui.MainTab
 import com.example.ui.MoreSubScreen
 import com.example.ui.VendraViewModel
@@ -140,6 +142,7 @@ class MainActivity : ComponentActivity() {
                                             onNavigateMore = vm::openMoreSubScreen,
                                             onOpenActivity = { vm.selectTab(MainTab.SALES) },
                                             onOpenInventoryTab = { vm.selectTab(MainTab.INVENTORY) },
+                                            onOpenDashboard = { vm.openSalesDashboard(fromHome = true) },
                                         )
                                         MainTab.SALES -> ActivityScreen(
                                             ui = ui,
@@ -174,8 +177,24 @@ class MainActivity : ComponentActivity() {
                                         MainTab.MORE -> when (moreSub) {
                                             MoreSubScreen.Hub -> MoreHubScreen(
                                                 ui = ui,
-                                                onNavigate = vm::openMoreSubScreen,
+                                                onNavigate = { target ->
+                                                    if (target == MoreSubScreen.Dashboard) {
+                                                        vm.openSalesDashboard(fromHome = false)
+                                                    } else {
+                                                        vm.openMoreSubScreen(target)
+                                                    }
+                                                },
                                                 onSignOut = vm::signOut,
+                                            )
+                                            MoreSubScreen.Dashboard -> SalesDashboardScreen(
+                                                ui = ui,
+                                                initialGranularity = when (ui.dashboardPeriod) {
+                                                    DashboardPeriod.TODAY -> TrendGranularity.DAILY
+                                                    DashboardPeriod.WEEK -> TrendGranularity.WEEKLY
+                                                    DashboardPeriod.MONTH -> TrendGranularity.MONTHLY
+                                                },
+                                                onBack = vm::closeSalesDashboard,
+                                                onOpenReports = { vm.openMoreSubScreen(MoreSubScreen.Reports) },
                                             )
                                             MoreSubScreen.Reports -> ReportsScreen(
                                                 ui = ui,

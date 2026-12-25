@@ -73,6 +73,7 @@ enum class DashboardPeriod(val label: String, val revenueHeading: String) {
 
 sealed class MoreSubScreen {
     data object Hub : MoreSubScreen()
+    data object Dashboard : MoreSubScreen()
     data object Reports : MoreSubScreen()
     data object Insights : MoreSubScreen()
     data object FileImport : MoreSubScreen()
@@ -169,6 +170,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
     private var importJob: Job? = null
     private var pendingVerifiedTransition: Pair<AccountEntity, List<WorkspaceEntity>>? = null
     private var pendingGoogleSession: SupabaseSession? = null
+    private var dashboardReturnToHome: Boolean = false
 
     init {
         startCooldownTickerIfNeeded()
@@ -456,7 +458,24 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun openMoreSubScreen(screen: MoreSubScreen) {
+        if (screen == MoreSubScreen.Dashboard) {
+            dashboardReturnToHome = false
+        }
         _ui.update { it.copy(currentTab = MainTab.MORE, moreSubScreen = screen) }
+    }
+
+    fun openSalesDashboard(fromHome: Boolean) {
+        dashboardReturnToHome = fromHome
+        _ui.update { it.copy(currentTab = MainTab.MORE, moreSubScreen = MoreSubScreen.Dashboard) }
+    }
+
+    fun closeSalesDashboard() {
+        if (dashboardReturnToHome) {
+            dashboardReturnToHome = false
+            _ui.update { it.copy(currentTab = MainTab.HOME, moreSubScreen = MoreSubScreen.Hub) }
+        } else {
+            _ui.update { it.copy(currentTab = MainTab.MORE, moreSubScreen = MoreSubScreen.Hub) }
+        }
     }
 
     fun openRecordSale(open: Boolean) {

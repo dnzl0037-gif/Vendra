@@ -24,6 +24,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.DateFormatter
 import com.example.core.MoneyFormatter
+import com.example.core.SalesTrendAnalytics
+import com.example.core.TrendGranularity
 import com.example.data.local.SaleEntity
 import com.example.data.local.WorkspaceEntity
 import com.example.ui.DashboardPeriod
@@ -44,6 +46,7 @@ fun HomeScreen(
     onNavigateMore: (MoreSubScreen) -> Unit,
     onOpenActivity: () -> Unit,
     onOpenInventoryTab: () -> Unit,
+    onOpenDashboard: () -> Unit,
 ) {
     val ws = ui.activeWorkspace ?: return
     val ext = VendraThemeExtras.colors
@@ -55,6 +58,26 @@ fun HomeScreen(
     val periodExpenses = ui.dashboard.periodExpensesMinor
     val periodProfit = ui.dashboard.periodEstimatedProfitMinor
     val convertedPeriod = MoneyFormatter.convertMinor(periodRevenue, ws.exchangeRateMicros)
+
+    val homeGranularity = when (period) {
+        DashboardPeriod.TODAY -> TrendGranularity.DAILY
+        DashboardPeriod.WEEK -> TrendGranularity.WEEKLY
+        DashboardPeriod.MONTH -> TrendGranularity.MONTHLY
+    }
+    val homeTrendReport = remember(ui.sales, ui.expenses, ui.payments, homeGranularity) {
+        SalesTrendAnalytics.buildReport(
+            granularity = homeGranularity,
+            sales = ui.sales,
+            expenses = ui.expenses,
+            payments = ui.payments,
+        )
+    }
+    var homeChartMode by remember { mutableStateOf(ChartDisplayMode.LINE) }
+    var homeSelectedIdx by remember(homeGranularity, homeTrendReport.points.size) {
+        val defaultIdx = homeTrendReport.points.indexOfLast { it.revenueMinor > 0L || it.expensesMinor > 0L }
+            .takeIf { it >= 0 } ?: homeTrendReport.points.lastIndex.takeIf { it >= 0 }
+        mutableStateOf(defaultIdx)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -263,6 +286,68 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
+
+        // Interactive Sales Trend Preview Card
+        item {
+            val activePoint = homeSelectedIdx?.takeIf { it in homeTrendReport.points.indices }?.let { homeTrendReport.points[it] }
+            VendraCard(contentPadding = PaddingValues(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(homeGranularity.rangeTitle, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = if (activePoint != null) {
+                                "${activePoint.detailLabel}: ${MoneyFormatter.format(activePoint.revenueMinor, ws.baseCurrency)}"
+                            } else {
+                                homeGranularity.windowLabel
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = if (activePoint != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (activePoint != null) FontWeight.Medium else FontWeight.Normal,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(
+                        onClick = onOpenDashboard,
+                        modifier = Modifier.testTag("home_open_dashboard_button"),
+                    ) {
+                        Text("Dashboard")
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = homeChartMode == ChartDisplayMode.LINE,
+                        onClick = { homeChartMode = ChartDisplayMode.LINE },
+                        label = { Text("Line") },
+                        modifier = Modifier.testTag("home_chart_line"),
+                    )
+                    FilterChip(
+                        selected = homeChartMode == ChartDisplayMode.BAR,
+                        onClick = { homeChartMode = ChartDisplayMode.BAR },
+                        label = { Text("Bars") },
+                        modifier = Modifier.testTag("home_chart_bar"),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                InteractiveSalesTrendChart(
+                    report = homeTrendReport,
+                    currency = ws.baseCurrency,
+                    displayMode = homeChartMode,
+                    selectedIndex = homeSelectedIdx,
+                    onSelectIndex = { homeSelectedIdx = it },
+                    showExpensesOverlay = true,
+                    compact = true,
+                    modifier = Modifier.testTag("home_sales_trend_chart"),
+                )
             }
         }
 

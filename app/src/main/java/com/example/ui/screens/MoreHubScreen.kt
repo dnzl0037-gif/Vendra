@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -61,6 +62,8 @@ fun MoreHubScreen(
                 MoreRow("Inventory Camera", "Batch capture products & barcodes", Icons.Rounded.PhotoCamera, "more_inventory_camera") { onNavigate(MoreSubScreen.InventoryCameraBatch) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 MoreRow("Inventory Designer", "9 industry templates & custom fields", Icons.Rounded.DashboardCustomize, "more_inventory_designer") { onNavigate(MoreSubScreen.InventoryDesigner) }
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                MoreRow("Sales Dashboard", "Interactive daily, weekly & monthly charts", Icons.AutoMirrored.Rounded.ShowChart, "more_dashboard") { onNavigate(MoreSubScreen.Dashboard) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 MoreRow("Reports & Analytics", "Revenue, expenses, profit & CSV", Icons.Rounded.BarChart, "more_reports") { onNavigate(MoreSubScreen.Reports) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
