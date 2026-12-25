@@ -410,11 +410,11 @@ fun PrivacyScreen(
                 VendraCard {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "Delete Account",
+                            "Delete Cloud Account",
                             style = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.error),
                         )
                         Text(
-                            "Permanently delete your account, workspaces, and all saved records from this device. You will need to create a new account to sign in again.",
+                            "Permanently delete your Supabase cloud sign-in. Your local businesses, sales, inventory, imported documents, images and backups will remain on this device.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -429,7 +429,7 @@ fun PrivacyScreen(
                         ) {
                             Icon(Icons.Rounded.DeleteForever, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Delete Account Permanently")
+                            Text("Delete Cloud Account")
                         }
                     }
                 }
@@ -482,15 +482,15 @@ fun DeleteAccountConfirmationDialog(
                 tint = MaterialTheme.colorScheme.error,
             )
         },
-        title = { Text("Delete Account Permanently?") },
+        title = { Text("Delete Cloud Account?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "You are about to permanently delete $accountEmail from the database.",
+                    text = "You are about to permanently delete the Supabase cloud login for $accountEmail.",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 )
                 Text(
-                    text = "This will erase your account along with $workspaceCount workspace${if (workspaceCount == 1) "" else "s"} and all products, sales, receipts, customers, suppliers, staff, expenses, and invoices stored for this account. To use VENDRA again later, you will have to create a new account.",
+                    text = "Only the cloud authentication account will be deleted. All $workspaceCount local workspace${if (workspaceCount == 1) "" else "s"}, business records, imported files, photos, receipts and encrypted backups on this device will be preserved. This action cannot be undone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -510,7 +510,7 @@ fun DeleteAccountConfirmationDialog(
                             modifier = Modifier.testTag("delete_account_confirm_checkbox"),
                         )
                         Text(
-                            text = "I understand this cannot be undone.",
+                            text = "I understand the cloud login will be permanently deleted.",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 fontWeight = FontWeight.Medium,
@@ -530,7 +530,7 @@ fun DeleteAccountConfirmationDialog(
                 ),
                 modifier = Modifier.heightIn(min = 48.dp).testTag("delete_account_confirm_button"),
             ) {
-                Text("Delete Account")
+                Text("Delete Cloud Account")
             }
         },
         dismissButton = {
