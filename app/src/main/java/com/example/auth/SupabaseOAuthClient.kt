@@ -545,6 +545,40 @@ class SupabaseOAuthClient(
         }
     }
 
+    /**
+     * Requests permanent deletion of the currently authenticated user's Supabase Auth account
+     * via the self-service `delete_own_account` SECURITY DEFINER RPC (verified by `auth.uid()`).
+     * Never embeds or transmits any service_role key on the client.
+     */
+    suspend fun deleteOwnAccount(accessToken: String): RemoteAccountDeleteResult =
+        withContext(Dispatchers.IO) {
+            if (!isConfigured() || accessToken.isBlank()) {
+                return@withContext RemoteAccountDeleteResult.Failed("Remote authentication is unavailable.")
+            }
+            try {
+                val request = Request.Builder()
+                    .url("$supabaseUrl/rest/v1/rpc/delete_own_account")
+                    .post("{}".toRequestBody(jsonMediaType))
+                    .header("apikey", anonKey)
+                    .header("Authorization", "Bearer $accessToken")
+                    .header("Content-Type", "application/json")
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    when {
+                        response.isSuccessful -> RemoteAccountDeleteResult.Deleted
+                        response.code == 404 -> RemoteAccountDeleteResult.EndpointUnavailable(response.code)
+                        else -> {
+                            val body = response.body?.string().orEmpty()
+                            val mapped = mapAuthError(response.code, body, "Cloud account deletion failed")
+                            RemoteAccountDeleteResult.Failed(mapped.message ?: "Cloud account deletion failed.")
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                RemoteAccountDeleteResult.Failed(e.message ?: "Could not reach Supabase Auth.")
+            }
+        }
+
     private fun requireConfigured() {
         require(isConfigured()) {
             "Add your public SUPABASE_ANON_KEY in Secrets to enable Supabase authentication."

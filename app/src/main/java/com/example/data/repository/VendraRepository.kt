@@ -50,6 +50,10 @@ class VendraRepository(
     // Reactive streams
     fun observeWorkspaces(accountId: String): Flow<List<WorkspaceEntity>> = dao.observeWorkspaces(accountId)
     fun observeProducts(workspaceId: String): Flow<List<ProductEntity>> = dao.observeProducts(workspaceId)
+    fun observeLowStockProducts(workspaceId: String): Flow<List<ProductEntity>> = dao.observeLowStockProducts(workspaceId)
+    fun observeProductCategories(workspaceId: String): Flow<List<String>> = dao.observeProductCategories(workspaceId)
+    fun observeProductsByCategory(workspaceId: String, category: String): Flow<List<ProductEntity>> =
+        dao.observeProductsByCategory(workspaceId, category)
     fun observeCustomers(workspaceId: String): Flow<List<CustomerEntity>> = dao.observeCustomers(workspaceId)
     fun observeSuppliers(workspaceId: String): Flow<List<SupplierEntity>> = dao.observeSuppliers(workspaceId)
     fun observeStaff(workspaceId: String): Flow<List<StaffEntity>> = dao.observeStaff(workspaceId)
@@ -69,6 +73,28 @@ class VendraRepository(
     suspend fun getPaymentsForSale(saleId: String): List<PaymentEntity> = dao.getPaymentsForSale(saleId)
     suspend fun getInvoiceLineItems(invoiceId: String): List<InvoiceLineItemEntity> = dao.getInvoiceLineItems(invoiceId)
     suspend fun hasAnyAccount(): Boolean = dao.countAccounts() > 0
+
+    /**
+     * Permanently removes an account and all of its workspaces/business records from Room SQLite.
+     * Returns any stored local image file paths from deleted records so the caller can remove
+     * orphaned files safely inside app-private storage.
+     */
+    suspend fun deleteAccountCompletely(accountId: String): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val workspaces = dao.getWorkspacesForAccount(accountId)
+            val imagePaths = mutableListOf<String>()
+            for (ws in workspaces) {
+                dao.getProductsSnapshot(ws.id)
+                    .mapNotNull { it.imagePath.takeIf { p -> p.isNotBlank() } }
+                    .forEach { imagePaths.add(it) }
+                dao.getScannedReceiptsSnapshot(ws.id)
+                    .mapNotNull { it.imagePath.takeIf { p -> p.isNotBlank() } }
+                    .forEach { imagePaths.add(it) }
+            }
+            dao.deleteAccountCompletely(accountId)
+            imagePaths
+        }
+    }
 
     /**
      * Links a verified Supabase Google OAuth identity to an existing local account by email

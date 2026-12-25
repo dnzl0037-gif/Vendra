@@ -110,6 +110,13 @@ class AccountAlreadyExistsException(
     message: String = "An account with this email is already registered. Please sign in instead.",
 ) : IllegalStateException(message)
 
+/** Result of attempting to delete the authenticated user's Supabase Auth account via RPC. */
+sealed class RemoteAccountDeleteResult {
+    data object Deleted : RemoteAccountDeleteResult()
+    data class EndpointUnavailable(val statusCode: Int) : RemoteAccountDeleteResult()
+    data class Failed(val message: String) : RemoteAccountDeleteResult()
+}
+
 object AuthValidation {
     const val MIN_PASSWORD_LENGTH = 8
     const val RESEND_COOLDOWN_SECONDS = 60L

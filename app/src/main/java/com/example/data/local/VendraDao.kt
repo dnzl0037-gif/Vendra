@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -24,6 +25,23 @@ interface VendraDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAccount(account: AccountEntity)
+
+    @Query("DELETE FROM workspaces WHERE accountId = :accountId")
+    suspend fun deleteWorkspacesForAccount(accountId: String)
+
+    @Query("DELETE FROM accounts WHERE id = :accountId")
+    suspend fun deleteAccountById(accountId: String)
+
+    /**
+     * Deletes an account and every workspace (plus cascaded products, sales, customers,
+     * suppliers, staff, expenses, invoices, movements, templates, and scanned receipts)
+     * in a single atomic transaction. Workspaces are deleted first to satisfy RESTRICT FK.
+     */
+    @Transaction
+    suspend fun deleteAccountCompletely(accountId: String) {
+        deleteWorkspacesForAccount(accountId)
+        deleteAccountById(accountId)
+    }
 
     // Workspaces
     @Query("SELECT * FROM workspaces WHERE accountId = :accountId ORDER BY createdAtUtc ASC")
@@ -80,6 +98,15 @@ interface VendraDao {
 
     @Query("SELECT * FROM products WHERE workspaceId = :workspaceId AND barcode = :barcode LIMIT 1")
     suspend fun getProductByBarcode(workspaceId: String, barcode: String): ProductEntity?
+
+    @Query("SELECT * FROM products WHERE workspaceId = :workspaceId AND isArchived = 0 AND isService = 0 AND stockQty <= lowStockThreshold ORDER BY stockQty ASC, name COLLATE NOCASE ASC")
+    fun observeLowStockProducts(workspaceId: String): Flow<List<ProductEntity>>
+
+    @Query("SELECT DISTINCT category FROM products WHERE workspaceId = :workspaceId AND isArchived = 0 AND TRIM(category) != '' ORDER BY category COLLATE NOCASE ASC")
+    fun observeProductCategories(workspaceId: String): Flow<List<String>>
+
+    @Query("SELECT * FROM products WHERE workspaceId = :workspaceId AND isArchived = 0 AND LOWER(category) = LOWER(:category) ORDER BY name COLLATE NOCASE ASC")
+    fun observeProductsByCategory(workspaceId: String, category: String): Flow<List<ProductEntity>>
 
     // Customers
     @Query("SELECT * FROM customers WHERE workspaceId = :workspaceId ORDER BY name COLLATE NOCASE ASC")

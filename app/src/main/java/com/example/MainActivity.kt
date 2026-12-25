@@ -185,6 +185,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 },
                                                 onSignOut = vm::signOut,
+                                                onDeleteAccount = vm::deleteCurrentAccount,
                                             )
                                             MoreSubScreen.Dashboard -> SalesDashboardScreen(
                                                 ui = ui,
@@ -315,8 +316,12 @@ class MainActivity : ComponentActivity() {
                                             )
                                             MoreSubScreen.Privacy -> PrivacyScreen(
                                                 authSessionLabel = ui.authSessionLabel,
+                                                accountEmail = ui.activeAccount?.email.orEmpty(),
+                                                workspaceCount = ui.workspaces.size,
+                                                isBusy = ui.isBusy,
                                                 onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
                                                 onOpenBackup = { vm.openMoreSubScreen(MoreSubScreen.Backup) },
+                                                onDeleteAccount = vm::deleteCurrentAccount,
                                             )
                                             MoreSubScreen.Support -> SupportScreen(
                                                 onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },

@@ -221,6 +221,54 @@ fun InventoryManagerScreen(
                 }
             }
 
+            // Interactive Low-Stock Alert Banner
+            if (lowCount > 0) {
+                val outItems = activeStocked.filter { it.stockQty <= 0 }
+                val lowOnlyItems = activeStocked.filter { it.stockQty in 1..it.lowStockThreshold }
+                item {
+                    Surface(
+                        color = ext.warningContainer,
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.large)
+                            .clickable {
+                                showMovements = false
+                                filter = if (outItems.isNotEmpty() && lowOnlyItems.isEmpty()) InventoryFilter.OUT else InventoryFilter.LOW
+                            }
+                            .testTag("inventory_low_stock_banner"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = "Low stock alert", tint = ext.onWarningContainer)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = buildString {
+                                        if (outItems.isNotEmpty()) append("${outItems.size} out of stock")
+                                        if (outItems.isNotEmpty() && lowOnlyItems.isNotEmpty()) append(" • ")
+                                        if (lowOnlyItems.isNotEmpty()) append("${lowOnlyItems.size} running low")
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        color = ext.onWarningContainer,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                )
+                                Text(
+                                    text = (outItems + lowOnlyItems).take(3).joinToString(" • ") { "${it.name} (${it.stockQty} left)" },
+                                    style = MaterialTheme.typography.bodySmall.copy(color = ext.onWarningContainer.copy(alpha = 0.85f)),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = "View low stock items", tint = ext.onWarningContainer)
+                        }
+                    }
+                }
+            }
+
             // Quick Actions Strip (Camera, Designer, PDF, Import)
             item {
                 Row(

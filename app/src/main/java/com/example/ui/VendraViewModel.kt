@@ -13,6 +13,7 @@ import com.example.auth.AuthValidation
 import com.example.auth.EmailNotVerifiedException
 import com.example.auth.PendingDraftCodec
 import com.example.auth.PendingWorkspaceDraft
+import com.example.auth.RemoteAccountDeleteResult
 import com.example.auth.SignUpOutcome
 import com.example.auth.SupabaseOAuthClient
 import com.example.auth.SupabaseSession
@@ -1328,6 +1329,114 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                 currentTab = MainTab.HOME,
                 moreSubScreen = MoreSubScreen.Hub,
                 statusMessage = "Signed out safely. Local business data stays on this device."
+            )
+        }
+    }
+
+    /**
+     * Permanently deletes the signed-in account and all of its workspaces/business records from
+     * the local Room database, removes stored consent/session state, and attempts self-service
+     * cloud account removal via Supabase RPC (`delete_own_account`) when signed in remotely.
+     */
+    fun deleteCurrentAccount() {
+        val account = _ui.value.activeAccount ?: return
+        val accountId = account.id
+        val accountEmail = account.email
+        val accessToken = sessionStore.supabaseAccessToken
+        val provider = AuthProviderType.fromWire(sessionStore.authProvider)
+        val isDemoAccount = provider == AuthProviderType.LOCAL_DEMO
+
+        viewModelScope.launch {
+            _ui.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+
+            val remoteOutcome: RemoteAccountDeleteResult? = if (!isDemoAccount && !accessToken.isNullOrBlank()) {
+                val res = supabaseOAuth.deleteOwnAccount(accessToken)
+                if (res !is RemoteAccountDeleteResult.Deleted) {
+                    supabaseOAuth.revokeSession(accessToken)
+                }
+                res
+            } else {
+                null
+            }
+
+            val deleteResult = repo.deleteAccountCompletely(accountId)
+            deleteResult.fold(
+                onSuccess = { imagePaths ->
+                    withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val baseDir = getApplication<Application>().filesDir.canonicalFile
+                        val prefix = baseDir.path + java.io.File.separator
+                        imagePaths.forEach { rawPath ->
+                            runCatching {
+                                val target = java.io.File(rawPath).canonicalFile
+                                if (target.path.startsWith(prefix) && target.isFile) {
+                                    target.delete()
+                                }
+                            }
+                        }
+                    }
+
+                    pendingVerifiedTransition = null
+                    pendingGoogleSession = null
+                    sessionStore.removeLegalConsent(accountEmail)
+                    sessionStore.clearPendingOAuth()
+                    sessionStore.clearPendingVerification()
+                    sessionStore.clearPendingRecovery()
+                    sessionStore.clearSessionOnly()
+                    val remainingAccounts = repo.hasAnyAccount()
+                    activeAccountId.value = null
+                    activeWorkspaceId.value = null
+
+                    val message = when (remoteOutcome) {
+                        is RemoteAccountDeleteResult.Deleted, null ->
+                            "Your account ($accountEmail) and all of its data have been permanently deleted. To use VENDRA again with this email, create a new account."
+                        is RemoteAccountDeleteResult.EndpointUnavailable ->
+                            "Your account ($accountEmail) and all data on this device have been permanently deleted. To also remove the cloud login in Supabase, run supabase/delete_own_account.sql in your Supabase SQL Editor."
+                        is RemoteAccountDeleteResult.Failed ->
+                            "Your account ($accountEmail) and all data on this device were permanently deleted, but cloud deletion could not be completed: ${remoteOutcome.message}"
+                    }
+
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            hasExistingAccount = remainingAccounts,
+                            activeAccount = null,
+                            activeWorkspace = null,
+                            isEmailVerified = false,
+                            authSessionLabel = "Signed out",
+                            authRoute = AuthUiRoute.SignUp,
+                            prefillSignInEmail = null,
+                            workspaces = emptyList(),
+                            products = emptyList(),
+                            customers = emptyList(),
+                            suppliers = emptyList(),
+                            staff = emptyList(),
+                            sales = emptyList(),
+                            saleLineItems = emptyList(),
+                            payments = emptyList(),
+                            inventoryMovements = emptyList(),
+                            expenses = emptyList(),
+                            invoices = emptyList(),
+                            inventoryTemplates = emptyList(),
+                            scannedReceipts = emptyList(),
+                            selectedSaleId = null,
+                            selectedSaleLines = emptyList(),
+                            selectedSalePayments = emptyList(),
+                            dashboard = DashboardSummary(),
+                            currentTab = MainTab.HOME,
+                            moreSubScreen = MoreSubScreen.Hub,
+                            statusMessage = message,
+                            errorMessage = null,
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = e.message ?: "Could not delete account from local database.",
+                        )
+                    }
+                },
             )
         }
     }

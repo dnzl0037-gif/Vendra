@@ -9,6 +9,10 @@ import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -24,9 +28,11 @@ fun MoreHubScreen(
     ui: VendraUiState,
     onNavigate: (MoreSubScreen) -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit = {},
 ) {
     val ws = ui.activeWorkspace
     val acc = ui.activeAccount
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -102,16 +108,40 @@ fun MoreHubScreen(
         }
 
         item {
-            OutlinedButton(
-                onClick = onSignOut,
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sign_out_button"),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Logout, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Sign Out Safely (keeps local data)")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onSignOut,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sign_out_button"),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Logout, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Sign Out Safely (keeps local data)")
+                }
+                TextButton(
+                    onClick = { showDeleteDialog = true },
+                    enabled = !ui.isBusy && acc != null,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("more_delete_account_button"),
+                ) {
+                    Icon(Icons.Rounded.DeleteForever, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Delete Account Permanently")
+                }
             }
         }
+    }
+
+    if (showDeleteDialog && acc != null) {
+        DeleteAccountConfirmationDialog(
+            accountEmail = acc.email,
+            workspaceCount = ui.workspaces.size,
+            onConfirmDelete = {
+                showDeleteDialog = false
+                onDeleteAccount()
+            },
+            onDismiss = { showDeleteDialog = false },
+        )
     }
 }
 

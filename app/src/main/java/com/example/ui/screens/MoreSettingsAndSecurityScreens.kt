@@ -336,11 +336,16 @@ fun BackupScreen(
 @Composable
 fun PrivacyScreen(
     authSessionLabel: String,
+    accountEmail: String = "",
+    workspaceCount: Int = 0,
+    isBusy: Boolean = false,
     onBack: () -> Unit,
     onOpenBackup: () -> Unit,
+    onDeleteAccount: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
     var openLegalDoc by remember { mutableStateOf<LegalDocumentType?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         SubScreenHeader("Privacy & Security", onBack)
@@ -403,6 +408,34 @@ fun PrivacyScreen(
             }
             item {
                 VendraCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Delete Account",
+                            style = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.error),
+                        )
+                        Text(
+                            "Permanently delete your account, workspaces, and all saved records from this device. You will need to create a new account to sign in again.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            onClick = { showDeleteConfirm = true },
+                            enabled = !isBusy && accountEmail.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError,
+                            ),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("privacy_delete_account_button"),
+                        ) {
+                            Icon(Icons.Rounded.DeleteForever, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Delete Account Permanently")
+                        }
+                    }
+                }
+            }
+            item {
+                VendraCard {
                     Text("Important Notice", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
                     Text("VENDRA is a free business record-keeping tool. It is not a substitute for audited accounts or certified tax/fiscalisation systems.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -417,6 +450,98 @@ fun PrivacyScreen(
             onDismiss = { openLegalDoc = null },
         )
     }
+
+    if (showDeleteConfirm) {
+        DeleteAccountConfirmationDialog(
+            accountEmail = accountEmail,
+            workspaceCount = workspaceCount,
+            onConfirmDelete = {
+                showDeleteConfirm = false
+                onDeleteAccount()
+            },
+            onDismiss = { showDeleteConfirm = false },
+        )
+    }
+}
+
+@Composable
+fun DeleteAccountConfirmationDialog(
+    accountEmail: String,
+    workspaceCount: Int,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var acknowledged by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.DeleteForever,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+            )
+        },
+        title = { Text("Delete Account Permanently?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "You are about to permanently delete $accountEmail from the database.",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text(
+                    text = "This will erase your account along with $workspaceCount workspace${if (workspaceCount == 1) "" else "s"} and all products, sales, receipts, customers, suppliers, staff, expenses, and invoices stored for this account. To use VENDRA again later, you will have to create a new account.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = acknowledged,
+                            onCheckedChange = { acknowledged = it },
+                            modifier = Modifier.testTag("delete_account_confirm_checkbox"),
+                        )
+                        Text(
+                            text = "I understand this cannot be undone.",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                enabled = acknowledged,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("delete_account_confirm_button"),
+            ) {
+                Text("Delete Account")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("delete_account_cancel_button"),
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable

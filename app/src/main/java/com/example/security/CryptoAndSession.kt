@@ -231,6 +231,19 @@ class SecureSessionStore(context: Context) {
         }.getOrNull()
     }
 
+    fun removeLegalConsent(email: String) {
+        val emailKey = email.trim().lowercase()
+        if (emailKey.isBlank()) return
+        runCatching {
+            val existing = getDecrypted(KEY_LEGAL_CONSENTS) ?: return
+            val map = org.json.JSONObject(existing)
+            if (map.has(emailKey)) {
+                map.remove(emailKey)
+                putEncrypted(KEY_LEGAL_CONSENTS, map.toString())
+            }
+        }
+    }
+
     fun hasAcceptedLatestPolicies(
         email: String,
         termsVersion: String = com.example.legal.LegalPolicies.TERMS_VERSION,
