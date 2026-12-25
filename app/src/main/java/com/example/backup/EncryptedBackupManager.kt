@@ -112,7 +112,9 @@ object EncryptedBackupManager {
                         put("isService", p.isService); put("costMinor", p.costMinor); put("priceMinor", p.priceMinor)
                         put("currency", p.currency); put("unit", p.unit); put("stockQty", p.stockQty)
                         put("lowStockThreshold", p.lowStockThreshold); put("durationMinutes", p.durationMinutes)
-                        put("supplierName", p.supplierName); put("isArchived", p.isArchived); put("createdAtUtc", p.createdAtUtc)
+                        put("supplierName", p.supplierName); put("barcode", p.barcode); put("serialNumber", p.serialNumber)
+                        put("imagePath", p.imagePath); put("customFieldsJson", p.customFieldsJson)
+                        put("isArchived", p.isArchived); put("createdAtUtc", p.createdAtUtc)
                     })
                 }
             })
@@ -248,12 +250,29 @@ object EncryptedBackupManager {
         return WorkspaceBackupData(
             workspace = ws,
             products = readArray("products") {
-                ProductEntity(it.getString("id"), it.getString("workspaceId"), it.getString("name"),
-                    it.optString("description"), it.optString("category", "General"), it.optString("sku"),
-                    it.optBoolean("isService"), it.optLong("costMinor"), it.optLong("priceMinor"),
-                    it.optString("currency", ws.baseCurrency), it.optString("unit", "pcs"),
-                    it.optInt("stockQty"), it.optInt("lowStockThreshold", 5), it.optInt("durationMinutes"),
-                    it.optString("supplierName"), it.optBoolean("isArchived"), it.optLong("createdAtUtc"))
+                ProductEntity(
+                    id = it.getString("id"),
+                    workspaceId = it.getString("workspaceId"),
+                    name = it.getString("name"),
+                    description = it.optString("description"),
+                    category = it.optString("category", "General"),
+                    sku = it.optString("sku"),
+                    isService = it.optBoolean("isService"),
+                    costMinor = it.optLong("costMinor"),
+                    priceMinor = it.optLong("priceMinor"),
+                    currency = it.optString("currency", ws.baseCurrency),
+                    unit = it.optString("unit", "pcs"),
+                    stockQty = it.optInt("stockQty"),
+                    lowStockThreshold = it.optInt("lowStockThreshold", 5),
+                    durationMinutes = it.optInt("durationMinutes"),
+                    supplierName = it.optString("supplierName"),
+                    barcode = it.optString("barcode", ""),
+                    serialNumber = it.optString("serialNumber", ""),
+                    imagePath = it.optString("imagePath", ""),
+                    customFieldsJson = it.optString("customFieldsJson", "{}"),
+                    isArchived = it.optBoolean("isArchived"),
+                    createdAtUtc = it.optLong("createdAtUtc"),
+                )
             },
             customers = readArray("customers") {
                 CustomerEntity(it.getString("id"), it.getString("workspaceId"), it.getString("name"),

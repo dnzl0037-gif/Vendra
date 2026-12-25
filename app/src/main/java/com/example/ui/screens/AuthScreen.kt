@@ -27,10 +27,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.auth.AuthValidation
+import com.example.core.CountryDialCodes
+import com.example.core.PhoneFormatter
 import com.example.legal.LegalDocumentDialog
 import com.example.legal.LegalDocumentType
 import com.example.ui.AuthUiRoute
 import com.example.ui.VendraUiState
+import com.example.ui.components.GlobalPhoneNumberField
 import com.example.ui.components.VendraCard
 import com.example.ui.components.VendraMonogram
 import com.example.ui.theme.VendraThemeExtras
@@ -89,7 +92,7 @@ fun AuthScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Local-first business management for Zimbabwe & beyond. Sales, inventory, split payments, and receipts stay on this device.",
+                    text = "Local-first business management for teams worldwide. Sales, inventory, split payments, and receipts stay on this device.",
                     style = MaterialTheme.typography.bodyMedium.copy(color = Color.White.copy(alpha = 0.84f)),
                 )
             }
@@ -221,6 +224,7 @@ private fun SignInOrSignUpForm(
 ) {
     var displayName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
+    var selectedPhoneCountry by remember { mutableStateOf(CountryDialCodes.defaultCountry()) }
     var phone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
@@ -276,14 +280,23 @@ private fun SignInOrSignUpForm(
                     modifier = Modifier.fillMaxWidth().testTag("auth_email"),
                 )
                 if (isSignUp) {
-                    OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it },
-                        label = { Text("Phone (e.g. 0772 123 456)") },
-                        leadingIcon = { Icon(Icons.Rounded.Phone, null) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("signup_phone"),
+                    val formattedPhonePreview = remember(phone, selectedPhoneCountry) {
+                        PhoneFormatter.normalizeGlobalPhone(phone, selectedPhoneCountry)
+                    }
+                    GlobalPhoneNumberField(
+                        selectedCountry = selectedPhoneCountry,
+                        onCountryChange = { selectedPhoneCountry = it },
+                        nationalNumber = phone,
+                        onNationalNumberChange = { phone = it },
+                        label = "Phone number (optional)",
+                        placeholder = "Local or international",
+                        supportingText = if (formattedPhonePreview.isNotBlank()) {
+                            "Saved as $formattedPhonePreview (${selectedPhoneCountry.name})"
+                        } else {
+                            "All country codes supported worldwide"
+                        },
+                        selectorTestTag = "signup_phone_country_picker",
+                        inputTestTag = "signup_phone",
                     )
                 }
                 OutlinedTextField(
@@ -408,7 +421,7 @@ private fun SignInOrSignUpForm(
                             onRegister(
                                 displayName,
                                 email,
-                                phone,
+                                PhoneFormatter.normalizeGlobalPhone(phone, selectedPhoneCountry),
                                 password,
                                 confirmPassword,
                                 workspaceName,

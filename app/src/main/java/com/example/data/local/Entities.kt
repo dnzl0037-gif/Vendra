@@ -161,6 +161,10 @@ data class ProductEntity(
     val lowStockThreshold: Int = 5,
     val durationMinutes: Int = 0,
     val supplierName: String = "",
+    val barcode: String = "",
+    val serialNumber: String = "",
+    val imagePath: String = "",
+    val customFieldsJson: String = "{}",
     val isArchived: Boolean = false,
     val createdAtUtc: Long,
 )
@@ -422,4 +426,73 @@ data class InvoiceLineItemEntity(
     val quantity: Int,
     val unitPriceMinor: Long,
     val lineTotalMinor: Long,
+)
+
+object ReceiptClassification {
+    const val SALE = "SALE"
+    const val PURCHASE = "PURCHASE"
+    const val EXPENSE = "EXPENSE"
+
+    val all = listOf(SALE, PURCHASE, EXPENSE)
+
+    fun label(code: String): String = when (code) {
+        SALE -> "Sales receipt"
+        PURCHASE -> "Purchase receipt"
+        EXPENSE -> "Expense receipt"
+        else -> code
+    }
+}
+
+@Entity(
+    tableName = "inventory_templates",
+    foreignKeys = [
+        ForeignKey(
+            entity = WorkspaceEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["workspaceId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("workspaceId")]
+)
+data class InventoryTemplateEntity(
+    @PrimaryKey val id: String,
+    val workspaceId: String,
+    val name: String,
+    val industryKey: String,
+    val schemaJson: String,
+    val isDefault: Boolean = false,
+    val updatedAtUtc: Long,
+)
+
+@Entity(
+    tableName = "scanned_receipts",
+    foreignKeys = [
+        ForeignKey(
+            entity = WorkspaceEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["workspaceId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("workspaceId"), Index("createdAtUtc")]
+)
+data class ScannedReceiptEntity(
+    @PrimaryKey val id: String,
+    val workspaceId: String,
+    val classification: String, // SALE, PURCHASE, EXPENSE
+    val merchantName: String,
+    val receiptNumber: String = "",
+    val transactionDateUtc: Long,
+    val paymentMethod: String = PaymentMethod.CASH,
+    val currency: String = "USD",
+    val subtotalMinor: Long = 0L,
+    val discountMinor: Long = 0L,
+    val taxMinor: Long = 0L,
+    val totalMinor: Long = 0L,
+    val imagePath: String = "",
+    val rawOcrText: String = "",
+    val lineItemsJson: String = "[]",
+    val linkedRecordId: String? = null,
+    val createdAtUtc: Long,
 )

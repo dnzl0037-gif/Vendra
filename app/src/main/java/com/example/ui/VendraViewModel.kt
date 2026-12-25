@@ -22,11 +22,21 @@ import com.example.data.local.*
 import com.example.data.repository.CartItemDraft
 import com.example.data.repository.PaymentAllocationDraft
 import com.example.data.repository.VendraRepository
+import com.example.camera.ParsedReceipt
+import com.example.camera.ParsedReceiptLine
 import com.example.export.DocumentExporter
+import com.example.importer.ImportDestination
 import com.example.importer.ImportPreviewResult
+import com.example.importer.ImportProgressState
+import com.example.importer.MappedImportRow
+import com.example.inventory.InventoryTemplateSchema
+import com.example.inventory.InventoryTemplates
 import com.example.legal.LegalConsentRecord
 import com.example.legal.LegalPolicies
 import com.example.security.SecureSessionStore
+import com.example.ui.screens.BatchProductDraft
+import com.example.ui.screens.CameraMode
+import com.example.ui.screens.ProductHistoryInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -68,6 +78,10 @@ sealed class MoreSubScreen {
     data object FileImport : MoreSubScreen()
     data object Products : MoreSubScreen()
     data object Inventory : MoreSubScreen()
+    data object InventoryDesigner : MoreSubScreen()
+    data object CameraScanner : MoreSubScreen()
+    data object ReceiptReview : MoreSubScreen()
+    data object InventoryCameraBatch : MoreSubScreen()
     data object Invoices : MoreSubScreen()
     data object Expenses : MoreSubScreen()
     data object Workspaces : MoreSubScreen()
@@ -110,6 +124,16 @@ data class VendraUiState(
     val inventoryMovements: List<InventoryMovementEntity> = emptyList(),
     val expenses: List<ExpenseEntity> = emptyList(),
     val invoices: List<InvoiceEntity> = emptyList(),
+    val inventoryTemplates: List<InventoryTemplateEntity> = emptyList(),
+    val scannedReceipts: List<ScannedReceiptEntity> = emptyList(),
+    val activeTemplateSchema: InventoryTemplateSchema = InventoryTemplates.presets.first(),
+    val importProgress: ImportProgressState = ImportProgressState(),
+    val pendingReceiptParsed: ParsedReceipt? = null,
+    val pendingReceiptImagePath: String = "",
+    val batchProductDrafts: List<BatchProductDraft> = emptyList(),
+    val cameraInitialMode: CameraMode = CameraMode.RECEIPT,
+    val cameraBarcodeOnly: Boolean = false,
+    val pendingScannedBarcode: String? = null,
     val dashboardPeriod: DashboardPeriod = DashboardPeriod.TODAY,
     val dashboard: DashboardSummary = DashboardSummary(),
     val currentTab: MainTab = MainTab.HOME,
@@ -142,6 +166,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
     private val activeAccountId = MutableStateFlow<String?>(null)
     private val activeWorkspaceId = MutableStateFlow<String?>(null)
     private var cooldownJob: Job? = null
+    private var importJob: Job? = null
     private var pendingVerifiedTransition: Pair<AccountEntity, List<WorkspaceEntity>>? = null
     private var pendingGoogleSession: SupabaseSession? = null
 
@@ -275,8 +300,10 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                         combine(
                             repo.observeExpenses(wsId),
                             repo.observeInvoices(wsId),
-                        ) { ex, inv -> ex to inv },
-                    ) { q1, q2, p3 ->
+                            repo.observeInventoryTemplates(wsId),
+                            repo.observeScannedReceipts(wsId),
+                        ) { ex, inv, tmpl, rcpt -> Quad(ex, inv, tmpl, rcpt) },
+                    ) { q1, q2, q3 ->
                         WorkspaceSnapshotFlow(
                             products = q1.first,
                             customers = q1.second,
@@ -286,8 +313,10 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                             saleLineItems = q2.second,
                             payments = q2.third,
                             movements = q2.fourth,
-                            expenses = p3.first,
-                            invoices = p3.second,
+                            expenses = q3.first,
+                            invoices = q3.second,
+                            inventoryTemplates = q3.third,
+                            scannedReceipts = q3.fourth,
                         )
                     }
                 }
@@ -305,6 +334,9 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                             inventoryMovements = emptyList(),
                             expenses = emptyList(),
                             invoices = emptyList(),
+                            inventoryTemplates = emptyList(),
+                            scannedReceipts = emptyList(),
+                            activeTemplateSchema = InventoryTemplates.presets.first(),
                             dashboard = DashboardSummary(),
                         )
                     }
@@ -316,6 +348,12 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                         products = snap.products,
                         period = _ui.value.dashboardPeriod,
                     )
+                    val resolvedSchema = snap.inventoryTemplates
+                        .firstOrNull { it.isDefault }
+                        ?.let { InventoryTemplateSchema.fromJson(it.schemaJson) }
+                        ?: snap.inventoryTemplates.firstOrNull()
+                            ?.let { InventoryTemplateSchema.fromJson(it.schemaJson) }
+                        ?: InventoryTemplates.presets.first()
                     _ui.update {
                         it.copy(
                             products = snap.products,
@@ -328,6 +366,9 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                             inventoryMovements = snap.movements,
                             expenses = snap.expenses,
                             invoices = snap.invoices,
+                            inventoryTemplates = snap.inventoryTemplates,
+                            scannedReceipts = snap.scannedReceipts,
+                            activeTemplateSchema = resolvedSchema,
                             dashboard = dashboard,
                         )
                     }
@@ -1434,6 +1475,230 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun showStatus(message: String) {
+        _ui.update { it.copy(statusMessage = message) }
+    }
+
+    // --- CameraX, OCR Receipt Scanner & Inventory Camera Batch ---
+    fun openCameraScanner(mode: CameraMode, barcodeOnly: Boolean = false) {
+        _ui.update {
+            it.copy(
+                currentTab = MainTab.MORE,
+                moreSubScreen = MoreSubScreen.CameraScanner,
+                cameraInitialMode = mode,
+                cameraBarcodeOnly = barcodeOnly,
+            )
+        }
+    }
+
+    fun onReceiptScanned(parsed: ParsedReceipt, imagePath: String) {
+        _ui.update {
+            it.copy(
+                pendingReceiptParsed = parsed,
+                pendingReceiptImagePath = imagePath,
+                currentTab = MainTab.MORE,
+                moreSubScreen = MoreSubScreen.ReceiptReview,
+            )
+        }
+    }
+
+    fun onProductPhotoCaptured(imagePath: String, detectedBarcode: String) {
+        _ui.update { state ->
+            val updated = state.batchProductDrafts + BatchProductDraft(
+                imagePath = imagePath,
+                barcode = detectedBarcode,
+            )
+            state.copy(
+                batchProductDrafts = updated,
+                currentTab = MainTab.MORE,
+                moreSubScreen = MoreSubScreen.InventoryCameraBatch,
+            )
+        }
+    }
+
+    fun onBarcodePicked(barcode: String) {
+        _ui.update {
+            it.copy(
+                pendingScannedBarcode = barcode,
+                currentTab = MainTab.INVENTORY,
+                moreSubScreen = MoreSubScreen.Hub,
+            )
+        }
+    }
+
+    fun consumeScannedBarcode() {
+        _ui.update { it.copy(pendingScannedBarcode = null) }
+    }
+
+    fun saveScannedReceipt(
+        classification: String,
+        merchantName: String,
+        receiptNumber: String,
+        transactionDateUtc: Long,
+        paymentMethod: String,
+        items: List<ParsedReceiptLine>,
+        subtotalMinor: Long,
+        discountMinor: Long,
+        taxMinor: Long,
+        totalMinor: Long,
+        imagePath: String,
+        rawOcrText: String,
+        addStockForPurchase: Boolean,
+    ) {
+        val ws = _ui.value.activeWorkspace ?: return
+        viewModelScope.launch {
+            _ui.update { it.copy(isBusy = true, errorMessage = null) }
+            repo.saveScannedReceipt(
+                workspace = ws,
+                classification = classification,
+                merchantName = merchantName,
+                receiptNumber = receiptNumber,
+                transactionDateUtc = transactionDateUtc,
+                paymentMethod = paymentMethod,
+                items = items,
+                subtotalMinor = subtotalMinor,
+                discountMinor = discountMinor,
+                taxMinor = taxMinor,
+                totalMinor = totalMinor,
+                imagePath = imagePath,
+                rawOcrText = rawOcrText,
+                addStockForPurchase = addStockForPurchase,
+            ).fold(
+                onSuccess = {
+                    val label = ReceiptClassification.label(classification)
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            pendingReceiptParsed = null,
+                            pendingReceiptImagePath = "",
+                            currentTab = if (classification == ReceiptClassification.SALE) MainTab.SALES else MainTab.HOME,
+                            moreSubScreen = MoreSubScreen.Hub,
+                            statusMessage = "$label saved locally.",
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _ui.update { it.copy(isBusy = false, errorMessage = e.message ?: "Could not save scanned receipt.") }
+                }
+            )
+        }
+    }
+
+    fun saveProductBatch(products: List<ProductEntity>) {
+        viewModelScope.launch {
+            _ui.update { it.copy(isBusy = true, errorMessage = null) }
+            repo.saveProductBatch(products).fold(
+                onSuccess = { count ->
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            batchProductDrafts = emptyList(),
+                            currentTab = MainTab.INVENTORY,
+                            moreSubScreen = MoreSubScreen.Hub,
+                            statusMessage = "Saved $count product${if (count == 1) "" else "s"} to inventory.",
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _ui.update { it.copy(isBusy = false, errorMessage = e.message ?: "Could not save products.") }
+                }
+            )
+        }
+    }
+
+    suspend fun checkProductHistory(productId: String): ProductHistoryInfo {
+        val (salesCount, movCount) = repo.getProductHistoryCounts(productId)
+        return ProductHistoryInfo(salesCount, movCount)
+    }
+
+    fun deleteProductSafely(productId: String) {
+        viewModelScope.launch {
+            runCatching { repo.deleteProductSafely(productId) }.fold(
+                onSuccess = { _ui.update { it.copy(statusMessage = "Product deleted.") } },
+                onFailure = { e -> _ui.update { it.copy(errorMessage = e.message ?: "Could not delete product.") } }
+            )
+        }
+    }
+
+    fun saveInventoryTemplate(schema: InventoryTemplateSchema) {
+        val wsId = _ui.value.activeWorkspace?.id ?: return
+        viewModelScope.launch {
+            runCatching { repo.saveInventoryTemplate(wsId, schema, makeDefault = true) }.fold(
+                onSuccess = {
+                    _ui.update {
+                        it.copy(
+                            activeTemplateSchema = schema,
+                            currentTab = MainTab.INVENTORY,
+                            moreSubScreen = MoreSubScreen.Hub,
+                            statusMessage = "Saved inventory template: ${schema.name}.",
+                        )
+                    }
+                },
+                onFailure = { e -> _ui.update { it.copy(errorMessage = e.message ?: "Could not save template.") } }
+            )
+        }
+    }
+
+    fun confirmMappedImport(
+        destination: ImportDestination,
+        rows: List<MappedImportRow>,
+        skipDuplicates: Boolean,
+        sourceFileName: String,
+    ) {
+        val ws = _ui.value.activeWorkspace ?: return
+        importJob?.cancel()
+        importJob = viewModelScope.launch {
+            _ui.update { it.copy(importProgress = ImportProgressState(0, rows.size, isRunning = true), errorMessage = null) }
+            try {
+                repo.importMappedRows(
+                    workspace = ws,
+                    destination = destination,
+                    rows = rows,
+                    skipDuplicates = skipDuplicates,
+                    sourceFileName = sourceFileName,
+                    onProgress = { done, total ->
+                        _ui.update { it.copy(importProgress = ImportProgressState(done, total, isRunning = true)) }
+                    },
+                ).fold(
+                    onSuccess = { count ->
+                        val nextTab = when (destination) {
+                            ImportDestination.PRODUCTS -> MainTab.INVENTORY
+                            ImportDestination.CUSTOMERS, ImportDestination.SUPPLIERS -> MainTab.CUSTOMERS
+                            else -> MainTab.HOME
+                        }
+                        _ui.update {
+                            it.copy(
+                                importProgress = ImportProgressState(),
+                                currentTab = nextTab,
+                                moreSubScreen = MoreSubScreen.Hub,
+                                statusMessage = "Imported $count item${if (count == 1) "" else "s"} from $sourceFileName.",
+                            )
+                        }
+                    },
+                    onFailure = { e ->
+                        _ui.update {
+                            it.copy(
+                                importProgress = ImportProgressState(),
+                                errorMessage = e.message ?: "Import failed.",
+                            )
+                        }
+                    }
+                )
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                _ui.update {
+                    it.copy(
+                        importProgress = ImportProgressState(),
+                        statusMessage = "Import cancelled safely — no partial changes were saved.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelMappedImport() {
+        importJob?.cancel()
+    }
+
     // --- People ---
     fun saveCustomer(customer: CustomerEntity) = viewModelScope.launch {
         repo.saveCustomer(customer)
@@ -1593,5 +1858,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         val movements: List<InventoryMovementEntity>,
         val expenses: List<ExpenseEntity>,
         val invoices: List<InvoiceEntity>,
+        val inventoryTemplates: List<InventoryTemplateEntity>,
+        val scannedReceipts: List<ScannedReceiptEntity>,
     )
 }

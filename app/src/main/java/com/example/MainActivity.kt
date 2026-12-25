@@ -146,13 +146,23 @@ class MainActivity : ComponentActivity() {
                                             onOpenSale = vm::openSaleDetail,
                                             onOpenRecordSale = { vm.openRecordSale(true) },
                                         )
-                                        MainTab.INVENTORY -> InventoryScreen(
+                                        MainTab.INVENTORY -> InventoryManagerScreen(
                                             ui = ui,
-                                            onBack = { vm.selectTab(MainTab.HOME) },
-                                            onAdjustStock = vm::adjustStock,
+                                            activeTemplate = ui.activeTemplateSchema,
                                             showBackButton = false,
-                                            onOpenProducts = { vm.openMoreSubScreen(MoreSubScreen.Products) },
+                                            pendingScannedBarcode = ui.pendingScannedBarcode,
+                                            onConsumeScannedBarcode = vm::consumeScannedBarcode,
+                                            onBack = { vm.selectTab(MainTab.HOME) },
+                                            onOpenCameraBatch = { vm.openCameraScanner(CameraMode.INVENTORY) },
+                                            onOpenBarcodeScan = { vm.openCameraScanner(CameraMode.INVENTORY, barcodeOnly = true) },
+                                            onOpenDesigner = { vm.openMoreSubScreen(MoreSubScreen.InventoryDesigner) },
                                             onOpenImport = { vm.openMoreSubScreen(MoreSubScreen.FileImport) },
+                                            onSaveProduct = vm::saveProduct,
+                                            onToggleArchive = vm::setProductArchived,
+                                            onDeleteProduct = vm::deleteProductSafely,
+                                            onCheckProductHistory = vm::checkProductHistory,
+                                            onAdjustStock = vm::adjustStock,
+                                            onStatus = vm::showStatus,
                                         )
                                         MainTab.CUSTOMERS -> PeopleScreen(
                                             ui = ui,
@@ -178,12 +188,12 @@ class MainActivity : ComponentActivity() {
                                             )
                                             MoreSubScreen.FileImport -> FileImportScreen(
                                                 ui = ui,
+                                                progress = ui.importProgress,
                                                 onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
-                                                onConfirmImport = { preview, skipDups ->
-                                                    vm.importFromPreview(preview, skipDups) {
-                                                        vm.openMoreSubScreen(MoreSubScreen.Hub)
-                                                    }
-                                                },
+                                                onSendImageToReceiptScanner = vm::onReceiptScanned,
+                                                onSendImageToInventoryCamera = vm::onProductPhotoCaptured,
+                                                onConfirmMappedImport = vm::confirmMappedImport,
+                                                onCancelImport = vm::cancelMappedImport,
                                             )
                                             MoreSubScreen.Products -> ProductsScreen(
                                                 ui = ui,
@@ -191,10 +201,66 @@ class MainActivity : ComponentActivity() {
                                                 onSaveProduct = vm::saveProduct,
                                                 onToggleArchive = vm::setProductArchived,
                                             )
-                                            MoreSubScreen.Inventory -> InventoryScreen(
+                                            MoreSubScreen.Inventory -> InventoryManagerScreen(
                                                 ui = ui,
+                                                activeTemplate = ui.activeTemplateSchema,
+                                                showBackButton = true,
+                                                pendingScannedBarcode = ui.pendingScannedBarcode,
+                                                onConsumeScannedBarcode = vm::consumeScannedBarcode,
                                                 onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                onOpenCameraBatch = { vm.openCameraScanner(CameraMode.INVENTORY) },
+                                                onOpenBarcodeScan = { vm.openCameraScanner(CameraMode.INVENTORY, barcodeOnly = true) },
+                                                onOpenDesigner = { vm.openMoreSubScreen(MoreSubScreen.InventoryDesigner) },
+                                                onOpenImport = { vm.openMoreSubScreen(MoreSubScreen.FileImport) },
+                                                onSaveProduct = vm::saveProduct,
+                                                onToggleArchive = vm::setProductArchived,
+                                                onDeleteProduct = vm::deleteProductSafely,
+                                                onCheckProductHistory = vm::checkProductHistory,
                                                 onAdjustStock = vm::adjustStock,
+                                                onStatus = vm::showStatus,
+                                            )
+                                            MoreSubScreen.InventoryDesigner -> CustomInventoryDesignerScreen(
+                                                activeSchema = ui.activeTemplateSchema,
+                                                savedTemplateNames = ui.inventoryTemplates.map { it.name },
+                                                onBack = { vm.selectTab(MainTab.INVENTORY) },
+                                                onSaveTemplate = vm::saveInventoryTemplate,
+                                            )
+                                            MoreSubScreen.CameraScanner -> CameraScannerScreen(
+                                                initialMode = ui.cameraInitialMode,
+                                                barcodeOnlyMode = ui.cameraBarcodeOnly,
+                                                onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                onReceiptScanned = vm::onReceiptScanned,
+                                                onProductPhotoCaptured = vm::onProductPhotoCaptured,
+                                                onBarcodePicked = vm::onBarcodePicked,
+                                            )
+                                            MoreSubScreen.ReceiptReview -> {
+                                                val parsed = ui.pendingReceiptParsed
+                                                val activeWs = ui.activeWorkspace
+                                                if (parsed != null && activeWs != null) {
+                                                    ReceiptReviewScreen(
+                                                        currency = activeWs.baseCurrency,
+                                                        parsed = parsed,
+                                                        imagePath = ui.pendingReceiptImagePath,
+                                                        isBusy = ui.isBusy,
+                                                        onBack = { vm.openCameraScanner(CameraMode.RECEIPT) },
+                                                        onRescan = { vm.openCameraScanner(CameraMode.RECEIPT) },
+                                                        onSave = vm::saveScannedReceipt,
+                                                    )
+                                                } else {
+                                                    CameraScannerScreen(
+                                                        initialMode = CameraMode.RECEIPT,
+                                                        onBack = { vm.openMoreSubScreen(MoreSubScreen.Hub) },
+                                                        onReceiptScanned = vm::onReceiptScanned,
+                                                        onProductPhotoCaptured = vm::onProductPhotoCaptured,
+                                                    )
+                                                }
+                                            }
+                                            MoreSubScreen.InventoryCameraBatch -> InventoryCameraBatchScreen(
+                                                ui = ui,
+                                                initialDrafts = ui.batchProductDrafts,
+                                                onBack = { vm.selectTab(MainTab.INVENTORY) },
+                                                onCaptureAnother = { vm.openCameraScanner(CameraMode.INVENTORY) },
+                                                onSaveBatch = vm::saveProductBatch,
                                             )
                                             MoreSubScreen.Invoices -> InvoicesScreen(
                                                 ui = ui,

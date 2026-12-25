@@ -69,6 +69,18 @@ interface VendraDao {
     @Query("UPDATE products SET isArchived = :archived WHERE id = :productId")
     suspend fun setProductArchived(productId: String, archived: Boolean)
 
+    @Query("DELETE FROM products WHERE id = :productId")
+    suspend fun deleteProductById(productId: String)
+
+    @Query("SELECT COUNT(*) FROM sale_line_items WHERE productId = :productId")
+    suspend fun countSaleLinesForProduct(productId: String): Int
+
+    @Query("SELECT COUNT(*) FROM inventory_movements WHERE productId = :productId")
+    suspend fun countMovementsForProduct(productId: String): Int
+
+    @Query("SELECT * FROM products WHERE workspaceId = :workspaceId AND barcode = :barcode LIMIT 1")
+    suspend fun getProductByBarcode(workspaceId: String, barcode: String): ProductEntity?
+
     // Customers
     @Query("SELECT * FROM customers WHERE workspaceId = :workspaceId ORDER BY name COLLATE NOCASE ASC")
     fun observeCustomers(workspaceId: String): Flow<List<CustomerEntity>>
@@ -220,4 +232,33 @@ interface VendraDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoiceLineItems(items: List<InvoiceLineItemEntity>)
+
+    // Inventory Templates (Custom Inventory Designer)
+    @Query("SELECT * FROM inventory_templates WHERE workspaceId = :workspaceId ORDER BY isDefault DESC, updatedAtUtc DESC")
+    fun observeInventoryTemplates(workspaceId: String): Flow<List<InventoryTemplateEntity>>
+
+    @Query("SELECT * FROM inventory_templates WHERE workspaceId = :workspaceId ORDER BY isDefault DESC, updatedAtUtc DESC")
+    suspend fun getInventoryTemplatesSnapshot(workspaceId: String): List<InventoryTemplateEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertInventoryTemplate(template: InventoryTemplateEntity)
+
+    @Query("DELETE FROM inventory_templates WHERE id = :id")
+    suspend fun deleteInventoryTemplateById(id: String)
+
+    @Query("UPDATE inventory_templates SET isDefault = (CASE WHEN id = :templateId THEN 1 ELSE 0 END) WHERE workspaceId = :workspaceId")
+    suspend fun setDefaultInventoryTemplate(workspaceId: String, templateId: String)
+
+    // Scanned Receipts & Purchase/Expense Drafts
+    @Query("SELECT * FROM scanned_receipts WHERE workspaceId = :workspaceId ORDER BY createdAtUtc DESC")
+    fun observeScannedReceipts(workspaceId: String): Flow<List<ScannedReceiptEntity>>
+
+    @Query("SELECT * FROM scanned_receipts WHERE workspaceId = :workspaceId ORDER BY createdAtUtc DESC")
+    suspend fun getScannedReceiptsSnapshot(workspaceId: String): List<ScannedReceiptEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertScannedReceipt(receipt: ScannedReceiptEntity)
+
+    @Query("DELETE FROM scanned_receipts WHERE id = :id")
+    suspend fun deleteScannedReceiptById(id: String)
 }

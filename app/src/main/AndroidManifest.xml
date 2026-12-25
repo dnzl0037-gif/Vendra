@@ -3,6 +3,9 @@
 
     <!-- Used strictly for Supabase Auth Google OAuth; business data remains local-only on device. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Used strictly for on-device receipt scanning, product photos, and barcode capture. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:allowBackup="false"

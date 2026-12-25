@@ -56,6 +56,12 @@ fun MoreHubScreen(
             Text("OPERATIONS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(6.dp))
             VendraCard(contentPadding = PaddingValues(0.dp)) {
+                MoreRow("Scan Receipt (OCR)", "Capture or import receipt photos", Icons.Rounded.DocumentScanner, "more_scan_receipt") { onNavigate(MoreSubScreen.CameraScanner) }
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                MoreRow("Inventory Camera", "Batch capture products & barcodes", Icons.Rounded.PhotoCamera, "more_inventory_camera") { onNavigate(MoreSubScreen.InventoryCameraBatch) }
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                MoreRow("Inventory Designer", "9 industry templates & custom fields", Icons.Rounded.DashboardCustomize, "more_inventory_designer") { onNavigate(MoreSubScreen.InventoryDesigner) }
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 MoreRow("Reports & Analytics", "Revenue, expenses, profit & CSV", Icons.Rounded.BarChart, "more_reports") { onNavigate(MoreSubScreen.Reports) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 MoreRow("VENDRA Insights", "On-device business Q&A", Icons.Rounded.Insights, "more_insights") { onNavigate(MoreSubScreen.Insights) }
@@ -72,7 +78,7 @@ fun MoreHubScreen(
             Text("DATA & SETTINGS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(6.dp))
             VendraCard(contentPadding = PaddingValues(0.dp)) {
-                MoreRow("File Import Centre", "Import CSV or JSON files", Icons.Rounded.UploadFile, "more_import") { onNavigate(MoreSubScreen.FileImport) }
+                MoreRow("File Import Centre", "CSV, XLSX, DOCX, PDF, JSON, XML, TXT, RTF, ZIP", Icons.Rounded.UploadFile, "more_import") { onNavigate(MoreSubScreen.FileImport) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 MoreRow("Business Workspaces", "${ui.workspaces.size} workspace${if (ui.workspaces.size == 1) "" else "s"}", Icons.Rounded.AddBusiness, "more_workspaces") { onNavigate(MoreSubScreen.Workspaces) }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))

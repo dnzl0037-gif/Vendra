@@ -59,6 +59,8 @@ class VendraRepository(
     fun observeInventoryMovements(workspaceId: String): Flow<List<InventoryMovementEntity>> = dao.observeInventoryMovements(workspaceId)
     fun observeExpenses(workspaceId: String): Flow<List<ExpenseEntity>> = dao.observeExpenses(workspaceId)
     fun observeInvoices(workspaceId: String): Flow<List<InvoiceEntity>> = dao.observeInvoices(workspaceId)
+    fun observeInventoryTemplates(workspaceId: String): Flow<List<InventoryTemplateEntity>> = dao.observeInventoryTemplates(workspaceId)
+    fun observeScannedReceipts(workspaceId: String): Flow<List<ScannedReceiptEntity>> = dao.observeScannedReceipts(workspaceId)
 
     suspend fun getAccountById(id: String): AccountEntity? = dao.getAccountById(id)
     suspend fun getAccountByEmail(email: String): AccountEntity? = dao.getAccountByEmail(email.trim().lowercase())
@@ -388,6 +390,455 @@ class VendraRepository(
 
     suspend fun setProductArchived(productId: String, archived: Boolean) = withContext(Dispatchers.IO) {
         dao.setProductArchived(productId, archived)
+    }
+
+    suspend fun saveProductBatch(products: List<ProductEntity>): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(products.isNotEmpty()) { "No products to save." }
+            val now = System.currentTimeMillis()
+            db.withTransaction {
+                for (p in products) {
+                    dao.upsertProduct(p)
+                    if (!p.isService && p.stockQty > 0) {
+                        dao.insertInventoryMovement(
+                            InventoryMovementEntity(
+                                id = newId(),
+                                workspaceId = p.workspaceId,
+                                productId = p.id,
+                                deltaQty = p.stockQty,
+                                reason = MovementReason.INITIAL,
+                                note = "Inventory camera batch",
+                                createdAtUtc = now,
+                            )
+                        )
+                    }
+                }
+            }
+            products.size
+        }
+    }
+
+    suspend fun getProductHistoryCounts(productId: String): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        dao.countSaleLinesForProduct(productId) to dao.countMovementsForProduct(productId)
+    }
+
+    suspend fun deleteProductSafely(productId: String) = withContext(Dispatchers.IO) {
+        dao.deleteProductById(productId)
+    }
+
+    // --- Custom Inventory Designer Templates ---
+    suspend fun saveInventoryTemplate(
+        workspaceId: String,
+        schema: com.example.inventory.InventoryTemplateSchema,
+        makeDefault: Boolean = true,
+    ): InventoryTemplateEntity = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val existing = dao.getInventoryTemplatesSnapshot(workspaceId)
+            .firstOrNull { it.industryKey == schema.industryKey && it.name.equals(schema.name, ignoreCase = true) }
+        val entity = InventoryTemplateEntity(
+            id = existing?.id ?: newId(),
+            workspaceId = workspaceId,
+            name = schema.name.trim().ifBlank { "Custom Inventory" },
+            industryKey = schema.industryKey,
+            schemaJson = schema.toJson(),
+            isDefault = makeDefault,
+            updatedAtUtc = now,
+        )
+        db.withTransaction {
+            dao.upsertInventoryTemplate(entity)
+            if (makeDefault) dao.setDefaultInventoryTemplate(workspaceId, entity.id)
+        }
+        entity
+    }
+
+    suspend fun setDefaultInventoryTemplate(workspaceId: String, templateId: String) = withContext(Dispatchers.IO) {
+        dao.setDefaultInventoryTemplate(workspaceId, templateId)
+    }
+
+    // --- Scanned Receipts (Explicitly Confirmed Save) ---
+    suspend fun saveScannedReceipt(
+        workspace: WorkspaceEntity,
+        classification: String,
+        merchantName: String,
+        receiptNumber: String,
+        transactionDateUtc: Long,
+        paymentMethod: String,
+        items: List<com.example.camera.ParsedReceiptLine>,
+        subtotalMinor: Long,
+        discountMinor: Long,
+        taxMinor: Long,
+        totalMinor: Long,
+        imagePath: String,
+        rawOcrText: String,
+        addStockForPurchase: Boolean,
+    ): Result<ScannedReceiptEntity> = withContext(Dispatchers.IO) {
+        runCatching {
+            val now = System.currentTimeMillis()
+            val receiptId = newId()
+            val itemsJson = org.json.JSONArray().apply {
+                items.forEach { li ->
+                    put(
+                        org.json.JSONObject()
+                            .put("name", li.name)
+                            .put("qty", li.quantity)
+                            .put("unitPriceMinor", li.unitPriceMinor)
+                            .put("lineTotalMinor", li.lineTotalMinor)
+                    )
+                }
+            }.toString()
+
+            db.withTransaction {
+                val linkedId: String? = when (classification) {
+                    ReceiptClassification.SALE -> {
+                        val freshWs = dao.getWorkspaceById(workspace.id) ?: workspace
+                        val docNo = receiptNumber.trim().ifBlank { "VND-${freshWs.nextSaleNumber}" }
+                        val saleId = newId()
+                        dao.insertSale(
+                            SaleEntity(
+                                id = saleId,
+                                workspaceId = freshWs.id,
+                                receiptNumber = docNo,
+                                customerNameSnapshot = merchantName.trim().ifBlank { "Walk-in Customer" },
+                                currency = freshWs.baseCurrency,
+                                subtotalMinor = subtotalMinor,
+                                discountMinor = discountMinor,
+                                taxMinor = taxMinor,
+                                totalMinor = totalMinor,
+                                paidMinor = totalMinor,
+                                status = SaleStatus.PAID,
+                                notes = "Saved from Receipt Scanner",
+                                createdAtUtc = transactionDateUtc,
+                            )
+                        )
+                        if (receiptNumber.isBlank()) {
+                            dao.updateNextSaleNumber(freshWs.id, freshWs.nextSaleNumber + 1)
+                        }
+                        if (items.isNotEmpty()) {
+                            dao.insertSaleLineItems(
+                                items.map { li ->
+                                    SaleLineItemEntity(
+                                        id = newId(),
+                                        saleId = saleId,
+                                        nameSnapshot = li.name,
+                                        quantity = li.quantity.coerceAtLeast(1),
+                                        unitPriceMinor = li.unitPriceMinor,
+                                        unitCostMinor = 0L,
+                                        lineTotalMinor = li.lineTotalMinor,
+                                    )
+                                }
+                            )
+                        }
+                        if (totalMinor > 0L) {
+                            dao.insertPayment(
+                                PaymentEntity(
+                                    id = newId(),
+                                    workspaceId = freshWs.id,
+                                    saleId = saleId,
+                                    amountMinor = totalMinor,
+                                    currency = freshWs.baseCurrency,
+                                    method = paymentMethod,
+                                    reference = docNo,
+                                    note = "Scanned receipt",
+                                    createdAtUtc = transactionDateUtc,
+                                )
+                            )
+                        }
+                        saleId
+                    }
+                    ReceiptClassification.EXPENSE -> {
+                        val expId = newId()
+                        dao.upsertExpense(
+                            ExpenseEntity(
+                                id = expId,
+                                workspaceId = workspace.id,
+                                category = "Scanned Receipt",
+                                description = if (receiptNumber.isNotBlank()) "Receipt $receiptNumber" else "Scanned expense receipt",
+                                amountMinor = totalMinor,
+                                currency = workspace.baseCurrency,
+                                paymentMethod = paymentMethod,
+                                payee = merchantName.trim().ifBlank { "Unknown merchant" },
+                                notes = items.take(5).joinToString("; ") { "${it.quantity}x ${it.name}" },
+                                expenseDateUtc = transactionDateUtc,
+                                createdAtUtc = now,
+                            )
+                        )
+                        expId
+                    }
+                    ReceiptClassification.PURCHASE -> {
+                        val expId = newId()
+                        dao.upsertExpense(
+                            ExpenseEntity(
+                                id = expId,
+                                workspaceId = workspace.id,
+                                category = "Stock Purchase",
+                                description = if (receiptNumber.isNotBlank()) "Purchase $receiptNumber" else "Scanned purchase receipt",
+                                amountMinor = totalMinor,
+                                currency = workspace.baseCurrency,
+                                paymentMethod = paymentMethod,
+                                payee = merchantName.trim().ifBlank { "Supplier" },
+                                notes = items.take(6).joinToString("; ") { "${it.quantity}x ${it.name}" },
+                                expenseDateUtc = transactionDateUtc,
+                                createdAtUtc = now,
+                            )
+                        )
+                        if (addStockForPurchase && items.isNotEmpty()) {
+                            val existingProducts = dao.getProductsSnapshot(workspace.id)
+                            for (li in items) {
+                                val qty = li.quantity.coerceAtLeast(1)
+                                val matched = existingProducts.firstOrNull {
+                                    it.name.equals(li.name.trim(), ignoreCase = true)
+                                }
+                                if (matched != null && !matched.isService) {
+                                    dao.adjustProductStock(matched.id, qty)
+                                    dao.insertInventoryMovement(
+                                        InventoryMovementEntity(
+                                            id = newId(),
+                                            workspaceId = workspace.id,
+                                            productId = matched.id,
+                                            deltaQty = qty,
+                                            reason = MovementReason.RECEIVE,
+                                            note = "Purchase receipt ${receiptNumber.ifBlank { merchantName }}",
+                                            referenceId = receiptId,
+                                            createdAtUtc = now,
+                                        )
+                                    )
+                                } else {
+                                    val newProd = ProductEntity(
+                                        id = newId(),
+                                        workspaceId = workspace.id,
+                                        name = li.name.trim(),
+                                        category = "Purchased",
+                                        costMinor = li.unitPriceMinor,
+                                        priceMinor = li.unitPriceMinor,
+                                        currency = workspace.baseCurrency,
+                                        stockQty = qty,
+                                        supplierName = merchantName.trim(),
+                                        createdAtUtc = now,
+                                    )
+                                    dao.upsertProduct(newProd)
+                                    dao.insertInventoryMovement(
+                                        InventoryMovementEntity(
+                                            id = newId(),
+                                            workspaceId = workspace.id,
+                                            productId = newProd.id,
+                                            deltaQty = qty,
+                                            reason = MovementReason.RECEIVE,
+                                            note = "Created from purchase receipt",
+                                            referenceId = receiptId,
+                                            createdAtUtc = now,
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        expId
+                    }
+                    else -> null
+                }
+
+                val saved = ScannedReceiptEntity(
+                    id = receiptId,
+                    workspaceId = workspace.id,
+                    classification = classification,
+                    merchantName = merchantName.trim(),
+                    receiptNumber = receiptNumber.trim(),
+                    transactionDateUtc = transactionDateUtc,
+                    paymentMethod = paymentMethod,
+                    currency = workspace.baseCurrency,
+                    subtotalMinor = subtotalMinor,
+                    discountMinor = discountMinor,
+                    taxMinor = taxMinor,
+                    totalMinor = totalMinor,
+                    imagePath = imagePath,
+                    rawOcrText = rawOcrText,
+                    lineItemsJson = itemsJson,
+                    linkedRecordId = linkedId,
+                    createdAtUtc = now,
+                )
+                dao.upsertScannedReceipt(saved)
+                saved
+            }
+        }
+    }
+
+    /**
+     * Transactional, cancellable import for mapped rows from any supported format.
+     * Throws CancellationException cleanly if the user cancels, rolling back the entire transaction.
+     */
+    suspend fun importMappedRows(
+        workspace: WorkspaceEntity,
+        destination: com.example.importer.ImportDestination,
+        rows: List<com.example.importer.MappedImportRow>,
+        skipDuplicates: Boolean,
+        sourceFileName: String,
+        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> },
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val active = rows.filter { !it.excluded && it.isValid && (!skipDuplicates || !it.isDuplicate) }
+            require(active.isNotEmpty()) { "No valid rows ready to import." }
+            val now = System.currentTimeMillis()
+            var count = 0
+
+            db.withTransaction {
+                when (destination) {
+                    com.example.importer.ImportDestination.PRODUCTS -> {
+                        for (row in active) {
+                            kotlinx.coroutines.currentCoroutineContext().let { ctx ->
+                                if (ctx[kotlinx.coroutines.Job]?.isActive == false) {
+                                    throw kotlinx.coroutines.CancellationException("Import cancelled by user.")
+                                }
+                            }
+                            val v = row.values
+                            val isService = v["isService"].orEmpty().lowercase() in setOf("true", "yes", "1", "service")
+                            val stockQty = if (isService) 0 else (v["stock"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0)
+                            val priceMinor = com.example.core.MoneyFormatter.parseToMinorUnits(v["price"].orEmpty()) ?: 0L
+                            val costMinor = com.example.core.MoneyFormatter.parseToMinorUnits(v["cost"].orEmpty()) ?: 0L
+                            val product = ProductEntity(
+                                id = newId(),
+                                workspaceId = workspace.id,
+                                name = v["name"].orEmpty().trim(),
+                                sku = v["sku"].orEmpty().trim(),
+                                barcode = v["barcode"].orEmpty().trim(),
+                                serialNumber = v["serialNumber"].orEmpty().trim(),
+                                category = v["category"].orEmpty().trim().ifBlank { "General" },
+                                unit = v["unit"].orEmpty().trim().ifBlank { "pcs" },
+                                supplierName = v["supplierName"].orEmpty().trim(),
+                                priceMinor = priceMinor,
+                                costMinor = costMinor,
+                                currency = workspace.baseCurrency,
+                                stockQty = stockQty,
+                                lowStockThreshold = v["lowStockThreshold"]?.toIntOrNull()?.coerceAtLeast(0) ?: 5,
+                                isService = isService,
+                                createdAtUtc = now,
+                            )
+                            dao.upsertProduct(product)
+                            if (!isService && stockQty > 0) {
+                                dao.insertInventoryMovement(
+                                    InventoryMovementEntity(
+                                        id = newId(),
+                                        workspaceId = workspace.id,
+                                        productId = product.id,
+                                        deltaQty = stockQty,
+                                        reason = MovementReason.INITIAL,
+                                        note = "Imported from $sourceFileName",
+                                        createdAtUtc = now,
+                                    )
+                                )
+                            }
+                            count++
+                            onProgress(count, active.size)
+                        }
+                    }
+                    com.example.importer.ImportDestination.CUSTOMERS -> {
+                        for (row in active) {
+                            val v = row.values
+                            dao.upsertCustomer(
+                                CustomerEntity(
+                                    id = newId(),
+                                    workspaceId = workspace.id,
+                                    name = v["name"].orEmpty().trim(),
+                                    phone = v["phone"].orEmpty().trim(),
+                                    email = v["email"].orEmpty().trim().lowercase(),
+                                    notes = v["notes"].orEmpty().trim(),
+                                    createdAtUtc = now,
+                                )
+                            )
+                            count++
+                            onProgress(count, active.size)
+                        }
+                    }
+                    com.example.importer.ImportDestination.SUPPLIERS -> {
+                        for (row in active) {
+                            val v = row.values
+                            dao.upsertSupplier(
+                                SupplierEntity(
+                                    id = newId(),
+                                    workspaceId = workspace.id,
+                                    name = v["name"].orEmpty().trim(),
+                                    phone = v["phone"].orEmpty().trim(),
+                                    email = v["email"].orEmpty().trim().lowercase(),
+                                    notes = v["notes"].orEmpty().trim(),
+                                    createdAtUtc = now,
+                                )
+                            )
+                            count++
+                            onProgress(count, active.size)
+                        }
+                    }
+                    com.example.importer.ImportDestination.PURCHASE_DRAFT -> {
+                        val lines = active.map { r ->
+                            val qty = r.values["qty"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                            val unit = com.example.core.MoneyFormatter.parseToMinorUnits(r.values["unitPrice"].orEmpty()) ?: 0L
+                            com.example.camera.ParsedReceiptLine(r.values["name"].orEmpty().trim(), qty, unit, unit * qty)
+                        }
+                        val total = lines.sumOf { it.lineTotalMinor }
+                        val itemsJson = org.json.JSONArray().apply {
+                            lines.forEach { li ->
+                                put(org.json.JSONObject().put("name", li.name).put("qty", li.quantity).put("unitPriceMinor", li.unitPriceMinor).put("lineTotalMinor", li.lineTotalMinor))
+                            }
+                        }.toString()
+                        dao.upsertScannedReceipt(
+                            ScannedReceiptEntity(
+                                id = newId(),
+                                workspaceId = workspace.id,
+                                classification = ReceiptClassification.PURCHASE,
+                                merchantName = "Draft from $sourceFileName",
+                                transactionDateUtc = now,
+                                currency = workspace.baseCurrency,
+                                subtotalMinor = total,
+                                totalMinor = total,
+                                lineItemsJson = itemsJson,
+                                createdAtUtc = now,
+                            )
+                        )
+                        count = lines.size
+                        onProgress(count, active.size)
+                    }
+                    com.example.importer.ImportDestination.SALES_DRAFT -> {
+                        val freshWs = dao.getWorkspaceById(workspace.id) ?: workspace
+                        val invId = newId()
+                        val lineEntities = active.map { r ->
+                            val qty = r.values["qty"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                            val unit = com.example.core.MoneyFormatter.parseToMinorUnits(r.values["unitPrice"].orEmpty()) ?: 0L
+                            InvoiceLineItemEntity(
+                                id = newId(),
+                                invoiceId = invId,
+                                nameSnapshot = r.values["name"].orEmpty().trim(),
+                                quantity = qty,
+                                unitPriceMinor = unit,
+                                lineTotalMinor = unit * qty,
+                            )
+                        }
+                        val total = lineEntities.sumOf { it.lineTotalMinor }
+                        dao.insertInvoice(
+                            InvoiceEntity(
+                                id = invId,
+                                workspaceId = freshWs.id,
+                                docNumber = "INV-${freshWs.nextInvoiceNumber}",
+                                type = InvoiceType.INVOICE,
+                                customerNameSnapshot = "Draft ($sourceFileName)",
+                                currency = freshWs.baseCurrency,
+                                subtotalMinor = total,
+                                totalMinor = total,
+                                dueDateUtc = now + 14L * 86_400_000L,
+                                status = InvoiceStatus.DRAFT,
+                                notes = "Imported draft from $sourceFileName",
+                                createdAtUtc = now,
+                            )
+                        )
+                        dao.updateNextInvoiceNumber(freshWs.id, freshWs.nextInvoiceNumber + 1)
+                        dao.insertInvoiceLineItems(lineEntities)
+                        count = lineEntities.size
+                        onProgress(count, active.size)
+                    }
+                    com.example.importer.ImportDestination.PREVIEW_ONLY -> Unit
+                }
+            }
+            count
+        }.also { res ->
+            val err = res.exceptionOrNull()
+            if (err is kotlinx.coroutines.CancellationException) throw err
+        }
     }
 
     suspend fun recordStockMovement(

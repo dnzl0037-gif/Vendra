@@ -162,6 +162,44 @@ object DateFormatter {
 }
 
 object PhoneFormatter {
+    fun normalizeGlobalPhone(raw: String, country: CountryDialCode): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+
+        val digits = trimmed.filter { it.isDigit() }
+        if (digits.isEmpty()) return ""
+
+        // Preserve explicit international numbers entered with "+" or "00"
+        if (trimmed.startsWith("+")) return "+$digits"
+        if (trimmed.startsWith("00") && digits.length > 4) {
+            val body = digits.substring(2)
+            return if (body.isEmpty()) "" else "+$body"
+        }
+
+        // Avoid doubling the country dial code if user typed it without "+"
+        val dialDigits = country.dialDigits
+        if (digits.startsWith(dialDigits) && digits.length >= dialDigits.length + 6) {
+            return "+$digits"
+        }
+
+        // Strip a single national trunk leading zero for most countries (Italy keeps leading 0 on landlines)
+        val national = if (digits.startsWith("0") && country.isoCode != "IT") {
+            digits.substring(1)
+        } else {
+            digits
+        }
+        return if (national.isEmpty()) "" else "${country.dialCode}$national"
+    }
+
+    /**
+     * Canonical digit sequence for duplicate checks across formatted/international phone numbers.
+     */
+    fun comparableDigits(raw: String): String {
+        val trimmed = raw.trim()
+        val digits = trimmed.filter { it.isDigit() }
+        return if (trimmed.startsWith("00") && digits.length > 4) digits.substring(2) else digits
+    }
+
     fun normalizeZimbabwePhone(raw: String): String {
         val digits = raw.filter { it.isDigit() }
         return when {

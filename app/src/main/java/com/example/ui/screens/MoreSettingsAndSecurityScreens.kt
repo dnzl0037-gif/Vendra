@@ -21,11 +21,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.core.CountryDialCodes
 import com.example.core.MoneyFormatter
+import com.example.core.PhoneFormatter
 import com.example.data.local.WorkspaceEntity
 import com.example.legal.LegalDocumentDialog
 import com.example.legal.LegalDocumentType
 import com.example.ui.VendraUiState
+import com.example.ui.components.GlobalPhoneNumberField
 import com.example.ui.components.StatusPill
 import com.example.ui.components.VendraCard
 
@@ -76,6 +79,7 @@ fun WorkspacesScreen(
         var base by remember { mutableStateOf("USD") }
         var sec by remember { mutableStateOf("ZiG") }
         var rate by remember { mutableStateOf("26.5") }
+        var selectedPhoneCountry by remember { mutableStateOf(CountryDialCodes.defaultCountry()) }
         var phone by remember { mutableStateOf("") }
         var address by remember { mutableStateOf("") }
         AlertDialog(
@@ -83,22 +87,31 @@ fun WorkspacesScreen(
             title = { Text("Create Workspace") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Business Name") }, singleLine = true)
-                    OutlinedTextField(value = type, onValueChange = { type = it }, label = { Text("Business Type") }, singleLine = true)
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Business Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = type, onValueChange = { type = it }, label = { Text("Business Type") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = base, onValueChange = { base = it.uppercase() }, label = { Text("Base Currency") }, singleLine = true, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = sec, onValueChange = { sec = it }, label = { Text("Secondary") }, singleLine = true, modifier = Modifier.weight(1f))
                     }
-                    OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Rate (1 $base = ? $sec)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Business Phone") }, singleLine = true)
-                    OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true)
+                    OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Rate (1 $base = ? $sec)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    GlobalPhoneNumberField(
+                        selectedCountry = selectedPhoneCountry,
+                        onCountryChange = { selectedPhoneCountry = it },
+                        nationalNumber = phone,
+                        onNationalNumberChange = { phone = it },
+                        label = "Business Phone",
+                        placeholder = "Local number",
+                        selectorTestTag = "workspace_phone_country_picker",
+                        inputTestTag = "workspace_phone_input",
+                    )
+                    OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     val rateMicros = MoneyFormatter.parseRateToMicros(rate) ?: 26_500_000L
                     if (name.isNotBlank()) {
-                        onCreate(name, type, base, sec, rateMicros, phone, address)
+                        onCreate(name, type, base, sec, rateMicros, PhoneFormatter.normalizeGlobalPhone(phone, selectedPhoneCountry), address)
                         showCreate = false
                     }
                 }) { Text("Create") }
@@ -118,7 +131,9 @@ fun SettingsScreen(
     BackHandler(onBack = onBack)
     val ws = ui.activeWorkspace ?: return
     var name by remember(ws.id) { mutableStateOf(ws.name) }
-    var phone by remember(ws.id) { mutableStateOf(ws.phone) }
+    val parsedPhone = remember(ws.id) { CountryDialCodes.parseE164(ws.phone) }
+    var selectedPhoneCountry by remember(ws.id) { mutableStateOf(parsedPhone.first) }
+    var phone by remember(ws.id) { mutableStateOf(parsedPhone.second) }
     var address by remember(ws.id) { mutableStateOf(ws.address) }
     var rateText by remember(ws.id) { mutableStateOf(MoneyFormatter.formatExchangeRate(ws.exchangeRateMicros)) }
     var taxEnabled by remember(ws.id) { mutableStateOf(ws.taxEnabled) }
@@ -150,7 +165,16 @@ fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Business Identity & Currency", style = MaterialTheme.typography.titleMedium)
                         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Business Name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone on Receipts") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        GlobalPhoneNumberField(
+                            selectedCountry = selectedPhoneCountry,
+                            onCountryChange = { selectedPhoneCountry = it },
+                            nationalNumber = phone,
+                            onNationalNumberChange = { phone = it },
+                            label = "Phone on Receipts",
+                            placeholder = "Local or international",
+                            selectorTestTag = "settings_phone_country_picker",
+                            inputTestTag = "settings_phone_input",
+                        )
                         OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                         OutlinedTextField(
                             value = rateText,
@@ -183,7 +207,7 @@ fun SettingsScreen(
                                 onSaveWorkspace(
                                     ws.copy(
                                         name = name.trim().ifBlank { ws.name },
-                                        phone = phone.trim(),
+                                        phone = PhoneFormatter.normalizeGlobalPhone(phone, selectedPhoneCountry),
                                         address = address.trim(),
                                         exchangeRateMicros = parsedRate,
                                         taxEnabled = taxEnabled,

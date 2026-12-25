@@ -12,12 +12,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.CountryDialCodes
 import com.example.core.MoneyFormatter
 import com.example.core.PhoneFormatter
 import com.example.core.newId
 import com.example.data.local.*
 import com.example.ui.VendraUiState
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.GlobalPhoneNumberField
 import com.example.ui.components.InitialAvatar
 import com.example.ui.components.StatusPill
 import com.example.ui.components.VendraCard
@@ -169,29 +171,50 @@ fun PeopleScreen(
 
     if (showAddDialog) {
         var name by remember { mutableStateOf("") }
+        var selectedCountry by remember { mutableStateOf(CountryDialCodes.defaultCountry()) }
         var phone by remember { mutableStateOf("") }
         var email by remember { mutableStateOf("") }
         var category by remember { mutableStateOf(if (segment == 0) "Regular" else "Wholesale") }
         var role by remember { mutableStateOf(StaffRole.SALESPERSON) }
         var notes by remember { mutableStateOf("") }
-        val normalizedPhone = PhoneFormatter.digitsOnly(phone)
-        val isDuplicateCustomer = segment == 0 && normalizedPhone.isNotBlank() &&
-            ui.customers.any { PhoneFormatter.digitsOnly(it.phone) == normalizedPhone }
+        val fullPhone = remember(phone, selectedCountry) {
+            PhoneFormatter.normalizeGlobalPhone(phone, selectedCountry)
+        }
+        val normalizedDigits = remember(fullPhone) { PhoneFormatter.comparableDigits(fullPhone) }
+        val isDuplicateCustomer = segment == 0 && normalizedDigits.isNotBlank() &&
+            ui.customers.any { existing ->
+                if (existing.phone.isBlank()) return@any false
+                val existingDigits = PhoneFormatter.comparableDigits(existing.phone)
+                val existingNormalized = PhoneFormatter.comparableDigits(
+                    PhoneFormatter.normalizeGlobalPhone(existing.phone, selectedCountry)
+                )
+                existingDigits == normalizedDigits || existingNormalized == normalizedDigits
+            }
 
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             title = { Text(when (segment) { 0 -> "Add Customer"; 1 -> "Add Supplier"; else -> "Add Staff Member" }) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true)
-                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone (e.g. 0772...)") }, singleLine = true)
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    GlobalPhoneNumberField(
+                        selectedCountry = selectedCountry,
+                        onCountryChange = { selectedCountry = it },
+                        nationalNumber = phone,
+                        onNationalNumberChange = { phone = it },
+                        label = "Phone",
+                        placeholder = "Local number",
+                        isError = isDuplicateCustomer,
+                        selectorTestTag = "person_phone_country_picker",
+                        inputTestTag = "person_phone_input",
+                    )
                     if (isDuplicateCustomer) {
                         Text("Warning: A customer with this phone number already exists.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     if (segment != 2) {
-                        OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email (optional)") }, singleLine = true)
-                        OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true)
-                        OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, singleLine = true)
+                        OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     } else {
                         var roleMenu by remember { mutableStateOf(false) }
                         Box {
@@ -212,9 +235,9 @@ fun PeopleScreen(
                     if (name.isBlank()) return@Button
                     val now = System.currentTimeMillis()
                     when (segment) {
-                        0 -> onSaveCustomer(CustomerEntity(newId(), ws.id, name.trim(), PhoneFormatter.normalizeZimbabwePhone(phone), email.trim(), category.trim(), notes.trim(), now))
-                        1 -> onSaveSupplier(SupplierEntity(newId(), ws.id, name.trim(), PhoneFormatter.normalizeZimbabwePhone(phone), email.trim(), category.trim(), notes.trim(), now))
-                        else -> onSaveStaff(StaffEntity(newId(), ws.id, name.trim(), PhoneFormatter.normalizeZimbabwePhone(phone), role, true, now))
+                        0 -> onSaveCustomer(CustomerEntity(newId(), ws.id, name.trim(), fullPhone, email.trim(), category.trim(), notes.trim(), now))
+                        1 -> onSaveSupplier(SupplierEntity(newId(), ws.id, name.trim(), fullPhone, email.trim(), category.trim(), notes.trim(), now))
+                        else -> onSaveStaff(StaffEntity(newId(), ws.id, name.trim(), fullPhone, role, true, now))
                     }
                     showAddDialog = false
                 }) { Text("Save") }

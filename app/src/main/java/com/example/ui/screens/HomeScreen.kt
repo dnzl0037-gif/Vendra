@@ -275,14 +275,14 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     QuickActionTile("Sale", Icons.Rounded.PointOfSale, Modifier.weight(1f).testTag("quick_sale"), onOpenRecordSale)
-                    QuickActionTile("Expense", Icons.Rounded.Receipt, Modifier.weight(1f).testTag("quick_expense")) {
-                        onNavigateMore(MoreSubScreen.Expenses)
+                    QuickActionTile("Scan", Icons.Rounded.DocumentScanner, Modifier.weight(1f).testTag("quick_scan_receipt")) {
+                        onNavigateMore(MoreSubScreen.CameraScanner)
                     }
                     QuickActionTile("Import", Icons.Rounded.UploadFile, Modifier.weight(1f).testTag("quick_import")) {
                         onNavigateMore(MoreSubScreen.FileImport)
                     }
-                    QuickActionTile("Insights", Icons.Rounded.Insights, Modifier.weight(1f).testTag("quick_insights")) {
-                        onNavigateMore(MoreSubScreen.Insights)
+                    QuickActionTile("Expense", Icons.Rounded.Receipt, Modifier.weight(1f).testTag("quick_expense")) {
+                        onNavigateMore(MoreSubScreen.Expenses)
                     }
                 }
             }
