@@ -239,7 +239,6 @@ private fun SignInOrSignUpForm(
     var workspaceName by remember { mutableStateOf("") }
     var businessType by remember { mutableStateOf("Retail Shop") }
     var baseCurrency by remember { mutableStateOf("USD") }
-    var seedSample by remember { mutableStateOf(false) }
     var acceptedTerms by remember { mutableStateOf(false) }
     var acceptedPrivacy by remember { mutableStateOf(false) }
 
@@ -389,18 +388,6 @@ private fun SignInOrSignUpForm(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(checked = seedSample, onCheckedChange = { seedSample = it })
-                        Text(
-                            "Pre-load sample Harare retail data (synthetic)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
                     HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                     PolicyConsentRow(
                         checked = acceptedTerms,
@@ -433,7 +420,7 @@ private fun SignInOrSignUpForm(
                                 workspaceName,
                                 businessType,
                                 baseCurrency,
-                                seedSample,
+                                false, // Production workspaces always start empty.
                                 acceptedTerms,
                                 acceptedPrivacy,
                             )
@@ -471,16 +458,5 @@ private fun SignInOrSignUpForm(
             Text("Continue with Google", style = MaterialTheme.typography.labelLarge)
         }
 
-        // Instant Sample Workspace Exploration
-        OutlinedButton(
-            onClick = onLaunchDemo,
-            enabled = !ui.isBusy,
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("demo_workspace_button"),
-            shape = RoundedCornerShape(14.dp),
-        ) {
-            Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Explore Sample Harare Workspace")
-        }
     }
 }
