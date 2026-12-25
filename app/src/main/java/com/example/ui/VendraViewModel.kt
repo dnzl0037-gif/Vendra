@@ -1334,76 +1334,47 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Permanently deletes the signed-in account and all of its workspaces/business records from
-     * the local Room database, removes stored consent/session state, and attempts self-service
-     * cloud account removal via Supabase RPC (`delete_own_account`) when signed in remotely.
+     * Deletes only the authenticated Supabase cloud identity.
+     * Local account/workspace records, imported documents, images, receipts and backups
+     * are intentionally left untouched on this device.
      */
     fun deleteCurrentAccount() {
         val account = _ui.value.activeAccount ?: return
-        val accountId = account.id
         val accountEmail = account.email
         val accessToken = sessionStore.supabaseAccessToken
         val provider = AuthProviderType.fromWire(sessionStore.authProvider)
-        val isDemoAccount = provider == AuthProviderType.LOCAL_DEMO
+
+        if (provider == AuthProviderType.LOCAL_DEMO || accessToken.isNullOrBlank()) {
+            _ui.update {
+                it.copy(
+                    errorMessage = "A valid cloud sign-in is required to delete a cloud account. Your local business data has not been changed."
+                )
+            }
+            return
+        }
 
         viewModelScope.launch {
             _ui.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
-
-            val remoteOutcome: RemoteAccountDeleteResult? = if (!isDemoAccount && !accessToken.isNullOrBlank()) {
-                val res = supabaseOAuth.deleteOwnAccount(accessToken)
-                if (res !is RemoteAccountDeleteResult.Deleted) {
-                    supabaseOAuth.revokeSession(accessToken)
-                }
-                res
-            } else {
-                null
-            }
-
-            val deleteResult = repo.deleteAccountCompletely(accountId)
-            deleteResult.fold(
-                onSuccess = { imagePaths ->
-                    withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val baseDir = getApplication<Application>().filesDir.canonicalFile
-                        val prefix = baseDir.path + java.io.File.separator
-                        imagePaths.forEach { rawPath ->
-                            runCatching {
-                                val target = java.io.File(rawPath).canonicalFile
-                                if (target.path.startsWith(prefix) && target.isFile) {
-                                    target.delete()
-                                }
-                            }
-                        }
-                    }
-
+            when (val result = supabaseOAuth.deleteOwnAccount(accessToken)) {
+                is RemoteAccountDeleteResult.Deleted -> {
+                    // Clear credentials and transient auth state only. Never delete Room rows or files.
                     pendingVerifiedTransition = null
                     pendingGoogleSession = null
-                    sessionStore.removeLegalConsent(accountEmail)
                     sessionStore.clearPendingOAuth()
                     sessionStore.clearPendingVerification()
                     sessionStore.clearPendingRecovery()
                     sessionStore.clearSessionOnly()
-                    val remainingAccounts = repo.hasAnyAccount()
                     activeAccountId.value = null
                     activeWorkspaceId.value = null
-
-                    val message = when (remoteOutcome) {
-                        is RemoteAccountDeleteResult.Deleted, null ->
-                            "Your account ($accountEmail) and all of its data have been permanently deleted. To use VENDRA again with this email, create a new account."
-                        is RemoteAccountDeleteResult.EndpointUnavailable ->
-                            "Your account ($accountEmail) and all data on this device have been permanently deleted. To also remove the cloud login in Supabase, run supabase/delete_own_account.sql in your Supabase SQL Editor."
-                        is RemoteAccountDeleteResult.Failed ->
-                            "Your account ($accountEmail) and all data on this device were permanently deleted, but cloud deletion could not be completed: ${remoteOutcome.message}"
-                    }
-
                     _ui.update {
                         it.copy(
                             isBusy = false,
-                            hasExistingAccount = remainingAccounts,
+                            hasExistingAccount = true,
                             activeAccount = null,
                             activeWorkspace = null,
                             isEmailVerified = false,
-                            authSessionLabel = "Signed out",
-                            authRoute = AuthUiRoute.SignUp,
+                            authSessionLabel = "Cloud account deleted",
+                            authRoute = AuthUiRoute.SignIn,
                             prefillSignInEmail = null,
                             workspaces = emptyList(),
                             products = emptyList(),
@@ -1424,20 +1395,28 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                             dashboard = DashboardSummary(),
                             currentTab = MainTab.HOME,
                             moreSubScreen = MoreSubScreen.Hub,
-                            statusMessage = message,
+                            statusMessage = "Cloud account ($accountEmail) deleted. All business records, imported files, images and backups on this device have been preserved.",
                             errorMessage = null,
                         )
                     }
-                },
-                onFailure = { e ->
+                }
+                is RemoteAccountDeleteResult.EndpointUnavailable -> {
                     _ui.update {
                         it.copy(
                             isBusy = false,
-                            errorMessage = e.message ?: "Could not delete account from local database.",
+                            errorMessage = "Cloud account deletion is not available on the server yet. Nothing on this device was deleted. Please try again after the Supabase deletion function is deployed."
                         )
                     }
-                },
-            )
+                }
+                is RemoteAccountDeleteResult.Failed -> {
+                    _ui.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = "Cloud account deletion failed: ${result.message} Your local business data and files are untouched."
+                        )
+                    }
+                }
+            }
         }
     }
 
