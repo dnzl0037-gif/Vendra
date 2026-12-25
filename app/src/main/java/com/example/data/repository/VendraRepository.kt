@@ -154,9 +154,6 @@ class VendraRepository(
                             createdAtUtc = now,
                         )
                     )
-                    if (draft?.seedSampleData == true) {
-                        seedSampleWorkspaceInternal(defaultWs.id, baseCurrency, now)
-                    }
                 }
                 return@runCatching existing to listOf(defaultWs)
             }
@@ -204,9 +201,6 @@ class VendraRepository(
                         createdAtUtc = now,
                     )
                 )
-                if (draft?.seedSampleData == true) {
-                    seedSampleWorkspaceInternal(workspace.id, baseCurrency, now)
-                }
             }
             account to listOf(workspace)
         }
@@ -277,9 +271,6 @@ class VendraRepository(
                         createdAtUtc = now,
                     )
                 )
-                if (seedSampleData) {
-                    seedSampleWorkspaceInternal(workspace.id, baseCurrency, now)
-                }
             }
             account to workspace
         }
@@ -294,66 +285,6 @@ class VendraRepository(
                 if (!ok) throw IllegalArgumentException("Incorrect password. Please try again.")
                 val workspaces = dao.getWorkspacesForAccount(account.id)
                 account to workspaces
-            }
-        }
-
-    /** Creates an explicitly labeled local synthetic demo workspace for instant exploration. */
-    suspend fun createDemoAccountAndWorkspace(): Result<Pair<AccountEntity, WorkspaceEntity>> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val demoEmail = "demo@vendra.local"
-                val existing = dao.getAccountByEmail(demoEmail)
-                if (existing != null) {
-                    val ws = dao.getWorkspacesForAccount(existing.id).firstOrNull()
-                    if (ws != null) return@runCatching existing to ws
-                }
-                val saltBytes = CryptoEngine.generateSalt()
-                val now = System.currentTimeMillis()
-                val account = existing ?: AccountEntity(
-                    id = newId(),
-                    email = demoEmail,
-                    displayName = "Tadiwa Moyo",
-                    phone = "0772 418 920",
-                    passwordHash = CryptoEngine.hashPassword("vendra-demo", saltBytes),
-                    passwordSalt = Base64.encodeToString(saltBytes, Base64.NO_WRAP),
-                    createdAtUtc = now,
-                )
-                val workspace = WorkspaceEntity(
-                    id = newId(),
-                    accountId = account.id,
-                    name = "Avondale Mart (Sample)",
-                    businessType = "Retail & Groceries",
-                    baseCurrency = "USD",
-                    secondaryCurrency = "ZiG",
-                    exchangeRateMicros = 26_500_000L,
-                    taxEnabled = false,
-                    taxLabel = "VAT",
-                    taxRateBasisPoints = 1500,
-                    phone = "0772 418 920",
-                    address = "King George Rd, Avondale, Harare",
-                    receiptFooter = "Sample local workspace — synthetic data only.",
-                    nextSaleNumber = 1007,
-                    nextInvoiceNumber = 2003,
-                    isDemo = true,
-                    createdAtUtc = now,
-                )
-                db.withTransaction {
-                    if (existing == null) dao.insertAccount(account)
-                    dao.insertWorkspace(workspace)
-                    dao.upsertStaff(
-                        StaffEntity(
-                            id = newId(),
-                            workspaceId = workspace.id,
-                            name = "Tadiwa Moyo",
-                            phone = "0772 418 920",
-                            role = StaffRole.OWNER,
-                            isActive = true,
-                            createdAtUtc = now,
-                        )
-                    )
-                    seedSampleWorkspaceInternal(workspace.id, "USD", now)
-                }
-                account to workspace
             }
         }
 
@@ -1436,104 +1367,4 @@ class VendraRepository(
             }
         }
 
-    // --- Synthetic Zimbabwe Demo Seeder ---
-    private suspend fun seedSampleWorkspaceInternal(wsId: String, currency: String, now: Long) {
-        val day = 86_400_000L
-        val p1 = ProductEntity(newId(), wsId, "Mazoe Orange Crush 2L", "Concentrated fruit drink", "Beverages", "BEV-001", false, 320, 450, currency, "btl", 24, 6, supplierName = "Delta Beverages", createdAtUtc = now - 30 * day)
-        val p2 = ProductEntity(newId(), wsId, "White Sugar 2kg", "Refined cane sugar", "Groceries", "GRO-102", false, 210, 290, currency, "pack", 4, 8, supplierName = "Star Africa", createdAtUtc = now - 28 * day)
-        val p3 = ProductEntity(newId(), wsId, "Cooking Oil 2L", "Pure vegetable oil", "Groceries", "GRO-204", false, 280, 380, currency, "btl", 18, 6, supplierName = "Olivine Industries", createdAtUtc = now - 25 * day)
-        val p4 = ProductEntity(newId(), wsId, "Maize Meal 10kg", "Roller meal bag", "Staples", "STP-011", false, 520, 680, currency, "bag", 3, 5, supplierName = "National Foods", createdAtUtc = now - 20 * day)
-        val p5 = ProductEntity(newId(), wsId, "Solar Lantern LED", "Rechargeable USB lantern", "Hardware", "HRD-088", false, 850, 1450, currency, "pcs", 11, 3, supplierName = "Harare Solar Direct", createdAtUtc = now - 18 * day)
-        val p6 = ProductEntity(newId(), wsId, "Delivery Service (Harare)", "Local courier drop-off", "Services", "SRV-001", true, 0, 500, currency, "trip", 0, 0, durationMinutes = 45, createdAtUtc = now - 15 * day)
-        dao.insertProducts(listOf(p1, p2, p3, p4, p5, p6))
-
-        val c1 = CustomerEntity(newId(), wsId, "Chipo Ncube", "+263772304118", "chipo@example.co.zw", "Regular", "Prefers EcoCash receipts", now - 25 * day)
-        val c2 = CustomerEntity(newId(), wsId, "Kuda Chikwanda", "+263712889402", "", "Wholesale", "Net 7-day account", now - 18 * day)
-        val c3 = CustomerEntity(newId(), wsId, "Rudo Makoni", "+263783551290", "rudo.m@example.co.zw", "VIP", "Bulk monthly orders", now - 14 * day)
-        dao.insertCustomers(listOf(c1, c2, c3))
-
-        dao.insertSuppliers(listOf(
-            SupplierEntity(newId(), wsId, "National Foods Ltd", "+263242753881", "", "Staples", "Weekly Tuesday delivery", now - 30 * day),
-            SupplierEntity(newId(), wsId, "Harare Solar Direct", "+263773992104", "", "Hardware", "COD on pickup", now - 22 * day),
-        ))
-        dao.insertStaffList(listOf(
-            StaffEntity(newId(), wsId, "Farai Sibanda", "0774 112 889", StaffRole.SALESPERSON, true, now - 20 * day),
-            StaffEntity(newId(), wsId, "Nyasha Mutasa", "0719 550 221", StaffRole.INVENTORY_MANAGER, true, now - 18 * day),
-        ))
-
-        // Historical + Today sales with split payments
-        val s1Id = newId()
-        dao.insertSale(SaleEntity(s1Id, wsId, "VND-1001", c1.id, c1.name, currency, 10_000, 0, 0, 10_000, 10_000, SaleStatus.PAID, "Split payment example", now - 45 * 60_000L))
-        dao.insertSaleLineItems(listOf(
-            SaleLineItemEntity(newId(), s1Id, p5.id, p5.name, 4, 1450, 850, 5800, false),
-            SaleLineItemEntity(newId(), s1Id, p1.id, p1.name, 8, 450, 320, 3600, false),
-            SaleLineItemEntity(newId(), s1Id, p6.id, p6.name, 1, 500, 0, 500, true),
-            SaleLineItemEntity(newId(), s1Id, null, "Gift Wrap & Packaging", 1, 100, 0, 100, false),
-        ))
-        dao.insertPayments(listOf(
-            PaymentEntity(newId(), wsId, s1Id, 6000, currency, PaymentMethod.ECOCASH, "MP261224.0942.A183", "First allocation", now - 45 * 60_000L),
-            PaymentEntity(newId(), wsId, s1Id, 4000, currency, PaymentMethod.CASH, "", "Balance in USD cash", now - 44 * 60_000L),
-        ))
-
-        val s2Id = newId()
-        dao.insertSale(SaleEntity(s2Id, wsId, "VND-1002", c2.id, c2.name, currency, 4800, 200, 0, 4600, 2500, SaleStatus.PARTIAL, "Balance due Friday", now - 2 * 3_600_000L))
-        dao.insertSaleLineItems(listOf(
-            SaleLineItemEntity(newId(), s2Id, p4.id, p4.name, 5, 680, 520, 3400, false),
-            SaleLineItemEntity(newId(), s2Id, p3.id, p3.name, 3, 380, 280, 1140, false),
-            SaleLineItemEntity(newId(), s2Id, null, "Sack Handling", 1, 260, 0, 260, true),
-        ))
-        dao.insertPayment(PaymentEntity(newId(), wsId, s2Id, 2500, currency, PaymentMethod.BANK_TRANSFER, "ZB-99814", "Deposit", now - 2 * 3_600_000L))
-
-        val s3Id = newId()
-        dao.insertSale(SaleEntity(s3Id, wsId, "VND-1003", c3.id, c3.name, currency, 3600, 0, 0, 3600, 0, SaleStatus.UNPAID, "Monthly credit order", now - 1 * day))
-        dao.insertSaleLineItems(listOf(
-            SaleLineItemEntity(newId(), s3Id, p2.id, p2.name, 6, 290, 210, 1740, false),
-            SaleLineItemEntity(newId(), s3Id, p1.id, p1.name, 4, 450, 320, 1800, false),
-            SaleLineItemEntity(newId(), s3Id, null, "Carrier Bags", 1, 60, 0, 60, false),
-        ))
-
-        val s4Id = newId()
-        dao.insertSale(SaleEntity(s4Id, wsId, "VND-1004", null, "Walk-in Customer", currency, 2900, 0, 0, 2900, 2900, SaleStatus.PAID, "", now - 2 * day))
-        dao.insertSaleLineItems(listOf(SaleLineItemEntity(newId(), s4Id, p5.id, p5.name, 2, 1450, 850, 2900, false)))
-        dao.insertPayment(PaymentEntity(newId(), wsId, s4Id, 2900, currency, PaymentMethod.CASH, "", "", now - 2 * day))
-
-        val s5Id = newId()
-        dao.insertSale(SaleEntity(s5Id, wsId, "VND-1005", c1.id, c1.name, currency, 4120, 0, 0, 4120, 4120, SaleStatus.PAID, "", now - 4 * day))
-        dao.insertSaleLineItems(listOf(SaleLineItemEntity(newId(), s5Id, p3.id, p3.name, 8, 380, 280, 3040, false), SaleLineItemEntity(newId(), s5Id, p1.id, p1.name, 2, 450, 320, 900, false), SaleLineItemEntity(newId(), s5Id, null, "Box", 1, 180, 0, 180, false)))
-        dao.insertPayment(PaymentEntity(newId(), wsId, s5Id, 4120, currency, PaymentMethod.CARD, "POS-4421", "", now - 4 * day))
-
-        val s6Id = newId()
-        dao.insertSale(SaleEntity(s6Id, wsId, "VND-1006", null, "Walk-in Customer", currency, 5400, 0, 0, 5400, 5400, SaleStatus.PAID, "", now - 5 * day))
-        dao.insertSaleLineItems(listOf(SaleLineItemEntity(newId(), s6Id, p4.id, p4.name, 6, 680, 520, 4080, false), SaleLineItemEntity(newId(), s6Id, p2.id, p2.name, 4, 290, 210, 1160, false), SaleLineItemEntity(newId(), s6Id, null, "Ties", 1, 160, 0, 160, false)))
-        dao.insertPayment(PaymentEntity(newId(), wsId, s6Id, 5400, currency, PaymentMethod.ECOCASH, "MP261219.1105.B012", "", now - 5 * day))
-
-        // Inventory movement log
-        dao.insertInventoryMovements(listOf(
-            InventoryMovementEntity(newId(), wsId, p1.id, 38, MovementReason.RECEIVE, "Opening stock batch", null, now - 10 * day),
-            InventoryMovementEntity(newId(), wsId, p2.id, 14, MovementReason.RECEIVE, "Opening stock batch", null, now - 10 * day),
-            InventoryMovementEntity(newId(), wsId, p4.id, 14, MovementReason.RECEIVE, "National Foods invoice #841", null, now - 9 * day),
-            InventoryMovementEntity(newId(), wsId, p5.id, 17, MovementReason.RECEIVE, "Solar Direct delivery", null, now - 8 * day),
-            InventoryMovementEntity(newId(), wsId, p1.id, -8, MovementReason.SALE, "Receipt VND-1001", s1Id, now - 45 * 60_000L),
-            InventoryMovementEntity(newId(), wsId, p4.id, -5, MovementReason.SALE, "Receipt VND-1002", s2Id, now - 2 * 3_600_000L),
-        ))
-
-        // Expenses
-        dao.insertExpenses(listOf(
-            ExpenseEntity(newId(), wsId, "Utilities", "ZESA prepaid electricity", 1800, currency, PaymentMethod.ECOCASH, "ZETDC", "Shop meter", now - 30 * 60_000L, now),
-            ExpenseEntity(newId(), wsId, "Fuel & Transport", "Delivery fuel top-up", 1500, currency, PaymentMethod.CASH, "TotalEnergies Avondale", "", now - 2 * day, now),
-            ExpenseEntity(newId(), wsId, "Rent", "Shop lease installment", 8500, currency, PaymentMethod.BANK_TRANSFER, "Avondale Properties", "Monthly", now - 5 * day, now),
-        ))
-
-        // Invoices & Quotations
-        val qId = newId()
-        dao.insertInvoice(InvoiceEntity(qId, wsId, "QT-2001", InvoiceType.QUOTATION, c3.id, c3.name, currency, 7250, 0, 0, 7250, 0, now + 14 * day, InvoiceStatus.SENT, "Valid for 14 days", now - 1 * day))
-        dao.insertInvoiceLineItems(listOf(
-            InvoiceLineItemEntity(newId(), qId, p5.id, p5.name, 5, 1450, 7250)
-        ))
-        val invId = newId()
-        dao.insertInvoice(InvoiceEntity(invId, wsId, "INV-2002", InvoiceType.INVOICE, c2.id, c2.name, currency, 6800, 0, 0, 6800, 2000, now + 7 * day, InvoiceStatus.PARTIAL, "Net 7 days from delivery", now - 3 * day))
-        dao.insertInvoiceLineItems(listOf(
-            InvoiceLineItemEntity(newId(), invId, p4.id, p4.name, 10, 680, 6800)
-        ))
-    }
 }
