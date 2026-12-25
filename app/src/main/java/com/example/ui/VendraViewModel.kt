@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.auth.AccountAlreadyExistsException
 import com.example.auth.AuthCallbackResult
 import com.example.auth.AuthFlowType
 import com.example.auth.AuthProviderType
@@ -148,6 +149,7 @@ data class VendraUiState(
     val errorMessage: String? = null,
     val isBusy: Boolean = false,
     val authRoute: AuthUiRoute = AuthUiRoute.SignIn,
+    val prefillSignInEmail: String? = null,
     val resendCooldownSeconds: Int = 0,
     val isEmailVerified: Boolean = false,
 )
@@ -492,7 +494,14 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                 pendingGoogleSession = null
             }
         }
-        _ui.update { it.copy(authRoute = route, errorMessage = null, statusMessage = null) }
+        _ui.update {
+            it.copy(
+                authRoute = route,
+                prefillSignInEmail = if (route is AuthUiRoute.SignIn) it.prefillSignInEmail else null,
+                errorMessage = null,
+                statusMessage = null,
+            )
+        }
     }
 
     fun registerAccount(
@@ -538,33 +547,41 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val cleanEmail = AuthValidation.normalizeEmail(email)
-        sessionStore.saveLegalConsent(
-            LegalConsentRecord(
-                accountEmail = cleanEmail,
-                termsVersion = LegalPolicies.TERMS_VERSION,
-                privacyVersion = LegalPolicies.PRIVACY_VERSION,
-                acceptedAtUtc = System.currentTimeMillis(),
-                accepted = true,
-            )
-        )
-        val draft = PendingWorkspaceDraft(
-            displayName = displayName.trim(),
-            email = cleanEmail,
-            phone = phone.trim(),
-            workspaceName = workspaceName.trim(),
-            businessType = businessType.ifBlank { "Retail Shop" },
-            baseCurrency = baseCurrency,
-            seedSampleData = seedSampleData,
-        )
-        val pkce = supabaseOAuth.createPkcePair()
-        sessionStore.pendingPkceVerifier = pkce.codeVerifier
-        sessionStore.pendingOAuthState = pkce.state
-        sessionStore.pendingAuthFlow = AuthFlowType.EMAIL_VERIFY.wireValue
-        sessionStore.pendingVerificationEmail = cleanEmail
-        sessionStore.pendingWorkspaceDraftJson = PendingDraftCodec.encode(draft)
-
         viewModelScope.launch {
             _ui.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+
+            // 1. Check if this email already has a registered local account on this device.
+            val existingLocal = repo.getAccountByEmail(cleanEmail)
+            if (existingLocal != null) {
+                redirectExistingAccountToSignIn(cleanEmail)
+                return@launch
+            }
+
+            sessionStore.saveLegalConsent(
+                LegalConsentRecord(
+                    accountEmail = cleanEmail,
+                    termsVersion = LegalPolicies.TERMS_VERSION,
+                    privacyVersion = LegalPolicies.PRIVACY_VERSION,
+                    acceptedAtUtc = System.currentTimeMillis(),
+                    accepted = true,
+                )
+            )
+            val draft = PendingWorkspaceDraft(
+                displayName = displayName.trim(),
+                email = cleanEmail,
+                phone = phone.trim(),
+                workspaceName = workspaceName.trim(),
+                businessType = businessType.ifBlank { "Retail Shop" },
+                baseCurrency = baseCurrency,
+                seedSampleData = seedSampleData,
+            )
+            val pkce = supabaseOAuth.createPkcePair()
+            sessionStore.pendingPkceVerifier = pkce.codeVerifier
+            sessionStore.pendingOAuthState = pkce.state
+            sessionStore.pendingAuthFlow = AuthFlowType.EMAIL_VERIFY.wireValue
+            sessionStore.pendingVerificationEmail = cleanEmail
+            sessionStore.pendingWorkspaceDraftJson = PendingDraftCodec.encode(draft)
+
             supabaseOAuth.signUpWithEmail(
                 email = cleanEmail,
                 password = password,
@@ -597,13 +614,35 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 onFailure = { e ->
                     sessionStore.clearPendingOAuth()
-                    _ui.update {
-                        it.copy(
-                            isBusy = false,
-                            errorMessage = e.message ?: "Unable to create account.",
-                        )
+                    if (e is AccountAlreadyExistsException) {
+                        sessionStore.clearPendingVerification()
+                        redirectExistingAccountToSignIn(e.email.ifBlank { cleanEmail }, e.message)
+                    } else {
+                        _ui.update {
+                            it.copy(
+                                isBusy = false,
+                                errorMessage = e.message ?: "Unable to create account.",
+                            )
+                        }
                     }
                 }
+            )
+        }
+    }
+
+    private fun redirectExistingAccountToSignIn(
+        email: String,
+        customMessage: String? = null,
+    ) {
+        val message = customMessage
+            ?: "An account with $email is already registered. We redirected you to Sign In — enter your password, continue with Google, or reset your password."
+        _ui.update {
+            it.copy(
+                isBusy = false,
+                authRoute = AuthUiRoute.SignIn,
+                prefillSignInEmail = email,
+                errorMessage = null,
+                statusMessage = message,
             )
         }
     }

@@ -104,6 +104,12 @@ class RateLimitedException(
     message: String = "Too many requests. Please wait a moment and try again.",
 ) : IllegalStateException(message)
 
+/** Raised when registration is attempted for an email address that is already registered. */
+class AccountAlreadyExistsException(
+    val email: String,
+    message: String = "An account with this email is already registered. Please sign in instead.",
+) : IllegalStateException(message)
+
 object AuthValidation {
     const val MIN_PASSWORD_LENGTH = 8
     const val RESEND_COOLDOWN_SECONDS = 60L

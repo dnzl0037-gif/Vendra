@@ -223,7 +223,13 @@ private fun SignInOrSignUpForm(
     onLaunchDemo: () -> Unit,
 ) {
     var displayName by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf(if (!isSignUp) ui.prefillSignInEmail.orEmpty() else "") }
+    LaunchedEffect(isSignUp, ui.prefillSignInEmail) {
+        val prefill = ui.prefillSignInEmail
+        if (!isSignUp && !prefill.isNullOrBlank()) {
+            email = prefill
+        }
+    }
     var selectedPhoneCountry by remember { mutableStateOf(CountryDialCodes.defaultCountry()) }
     var phone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }

@@ -264,11 +264,27 @@ class SupabaseOAuthClient(
             httpClient.newCall(request).execute().use { response ->
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    throw mapAuthError(response.code, rawBody, defaultPrefix = "Account creation failed")
+                    throw mapAuthError(
+                        statusCode = response.code,
+                        rawBody = rawBody,
+                        defaultPrefix = "Account creation failed",
+                        emailHint = cleanEmail,
+                    )
                 }
 
                 val json = if (rawBody.isBlank()) JSONObject() else JSONObject(rawBody)
                 val userObj = json.optJSONObject("user") ?: json
+
+                // When email confirmation is enabled, Supabase may return HTTP 200 with an empty
+                // identities array instead of HTTP 400/422 for an already-registered email.
+                val identities = userObj.optJSONArray("identities")
+                if (identities != null && identities.length() == 0) {
+                    throw AccountAlreadyExistsException(
+                        email = cleanEmail,
+                        message = "An account with $cleanEmail is already registered. We redirected you to Sign In.",
+                    )
+                }
+
                 val userId = userObj.optString("id").takeIf { it.isNotBlank() }
                 val confirmedAt = extractConfirmedAt(userObj)
 
@@ -604,23 +620,42 @@ class SupabaseOAuthClient(
         return emailConfirmed ?: confirmed
     }
 
-    private fun mapAuthError(statusCode: Int, rawBody: String, defaultPrefix: String): Exception {
+    private fun mapAuthError(
+        statusCode: Int,
+        rawBody: String,
+        defaultPrefix: String,
+        emailHint: String = "",
+    ): Exception {
+        var errorCode = ""
         val parsed = runCatching {
             val obj = JSONObject(rawBody)
+            errorCode = obj.optString("error_code").ifBlank { obj.optString("code") }
             obj.optString("error_description")
                 .ifBlank { obj.optString("msg") }
                 .ifBlank { obj.optString("message") }
                 .ifBlank { obj.optString("error") }
         }.getOrNull().orEmpty()
 
-        val lower = "$parsed $rawBody".lowercase()
+        val lower = "$errorCode $parsed $rawBody".lowercase()
         if (statusCode == 429 || lower.contains("rate limit") || lower.contains("too many requests")) {
             return RateLimitedException("Too many requests. Please wait a minute before trying again.")
         }
+        val isDuplicateAccount = lower.contains("user_already_exists") ||
+            lower.contains("email_exists") ||
+            lower.contains("user already registered") ||
+            lower.contains("already been registered") ||
+            lower.contains("email address already exists") ||
+            lower.contains("account with this email already exists")
+        if (isDuplicateAccount) {
+            val msg = if (emailHint.isNotBlank()) {
+                "An account with $emailHint is already registered. We redirected you to Sign In."
+            } else {
+                "An account with this email is already registered. Please sign in instead."
+            }
+            return AccountAlreadyExistsException(email = emailHint, message = msg)
+        }
         val friendly = when {
             lower.contains("invalid login credentials") -> "Incorrect email or password."
-            lower.contains("user already registered") || lower.contains("already been registered") ->
-                "An account with this email already exists. Try signing in or resetting your password."
             lower.contains("otp_expired") || lower.contains("expired") ->
                 "This link has expired. Please request a new email."
             lower.contains("same password") ->

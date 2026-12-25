@@ -3,6 +3,7 @@ package com.example
 import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.auth.AccountAlreadyExistsException
 import com.example.auth.AuthCallbackResult
 import com.example.auth.AuthFlowType
 import com.example.auth.AuthValidation
@@ -373,6 +374,74 @@ class VendraEmailAuthVerificationTest {
             val snapshot = repo.captureWorkspaceSnapshot(ws.id)
             assertEquals(1, snapshot.products.size)
             assertEquals("Cooking Oil 2L", snapshot.products.first().name)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun signUpWithEmail_detectsAlreadyRegisteredAccountsAcrossErrorAndObfuscatedResponses() = runTest {
+        var mode = "http_422"
+        val client = buildClient { req, _ ->
+            when (mode) {
+                "http_422" -> jsonResponse(
+                    req,
+                    422,
+                    """{"code":"user_already_exists","msg":"User already registered"}""",
+                )
+                "http_400" -> jsonResponse(
+                    req,
+                    400,
+                    """{"error_code":"email_exists","error_description":"A user with this email address has already been registered"}""",
+                )
+                "obfuscated_200" -> jsonResponse(
+                    req,
+                    200,
+                    """{"id":"existing-id","email":"taken@shop.co.zw","identities":[]}""",
+                )
+                else -> jsonResponse(
+                    req,
+                    200,
+                    """{"user":{"id":"fresh-id","email":"fresh@shop.co.zw","identities":[{"id":"id-1"}]}}""",
+                )
+            }
+        }
+
+        // 1. Explicit 422 user_already_exists
+        val r422 = client.signUpWithEmail("Taken@Shop.co.zw", "StrongPass1!", "Ada", "", null)
+        val e422 = r422.exceptionOrNull()
+        assertTrue(e422 is AccountAlreadyExistsException)
+        assertEquals("taken@shop.co.zw", (e422 as AccountAlreadyExistsException).email)
+
+        // 2. Explicit 400 email_exists
+        mode = "http_400"
+        val r400 = client.signUpWithEmail("taken@shop.co.zw", "StrongPass1!", "Ada", "", null)
+        assertTrue(r400.exceptionOrNull() is AccountAlreadyExistsException)
+
+        // 3. Supabase HTTP 200 obfuscated empty identities array
+        mode = "obfuscated_200"
+        val rObf = client.signUpWithEmail("taken@shop.co.zw", "StrongPass1!", "Ada", "", null)
+        val eObf = rObf.exceptionOrNull()
+        assertTrue(eObf is AccountAlreadyExistsException)
+        assertTrue(eObf!!.message!!.contains("Sign In", ignoreCase = true))
+
+        // 4. Genuine new signup with non-empty identities proceeds to verification
+        mode = "fresh_200"
+        val rFresh = client.signUpWithEmail("fresh@shop.co.zw", "StrongPass1!", "Ada", "", null)
+        assertTrue(rFresh.isSuccess)
+        assertTrue(rFresh.getOrThrow() is SignUpOutcome.VerificationRequired)
+
+        // 5. Local Room account lookup finds existing account case-insensitively
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            VendraDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        try {
+            val repo = VendraRepository(db)
+            val draft = PendingWorkspaceDraft("Ada", "taken@shop.co.zw", "", "Ada Shop", "Retail", "USD", false)
+            repo.linkOrCreateVerifiedAccount("taken@shop.co.zw", "Ada", draft).getOrThrow()
+            assertNotNull(repo.getAccountByEmail("TAKEN@SHOP.CO.ZW"))
+            assertNull(repo.getAccountByEmail("brandnew@shop.co.zw"))
         } finally {
             db.close()
         }
