@@ -74,6 +74,52 @@ fun InsightsScreen(
                 }
             }
 
+            // Compact health snapshot: calculated locally from this workspace's records.
+            val activeProducts = ui.products.filter { !it.isArchived }
+            val lowStock = activeProducts.count { !it.isService && it.stockQty <= it.lowStockThreshold }
+            val unpaidInvoices = ui.invoices.count { it.status != "PAID" && it.status != "CANCELLED" }
+            val completedSales = ui.sales.filter { it.status != "REFUNDED" && it.status != "CANCELLED" }
+            val revenue = completedSales.sumOf { it.totalMinor }
+            val expenseTotal = ui.expenses.sumOf { it.amountMinor }
+            val healthScore = (
+                100 - (lowStock * 8).coerceAtMost(32) -
+                    (unpaidInvoices * 5).coerceAtMost(25) -
+                    (if (completedSales.isNotEmpty() && revenue <= expenseTotal) 18 else 0) -
+                    (if (activeProducts.isEmpty()) 10 else 0)
+                ).coerceIn(0, 100)
+            val healthLabel = when {
+                healthScore >= 80 -> "Looking healthy"
+                healthScore >= 55 -> "Needs attention"
+                else -> "Needs a closer look"
+            }
+            VendraCard(contentPadding = PaddingValues(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Business health", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                            Text(healthLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("\$healthScore/100", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary), modifier = Modifier.testTag("business_health_score"))
+                    }
+                    LinearProgressIndicator(
+                        progress = { healthScore / 100f },
+                        modifier = Modifier.fillMaxWidth().height(6.dp),
+                    )
+                    val healthNotes = buildList {
+                        if (lowStock > 0) add(lowStock.toString() + " item(s) at or below low-stock level")
+                        if (unpaidInvoices > 0) add(unpaidInvoices.toString() + " invoice(s) still unpaid")
+                        if (completedSales.isNotEmpty() && revenue <= expenseTotal) add("Recorded expenses meet or exceed recorded sales")
+                        if (isEmpty()) add("No urgent issues found in the records available")
+                    }
+                    Text(healthNotes.take(2).joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Indicative score based on saved records on this device.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
