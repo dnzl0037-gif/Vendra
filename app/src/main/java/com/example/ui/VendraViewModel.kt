@@ -574,7 +574,7 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
                 workspaceName = workspaceName.trim(),
                 businessType = businessType.ifBlank { "Retail Shop" },
                 baseCurrency = baseCurrency,
-                seedSampleData = seedSampleData,
+                seedSampleData = false, // Production accounts always start with empty business records.
             )
             val pkce = supabaseOAuth.createPkcePair()
             sessionStore.pendingPkceVerifier = pkce.codeVerifier
@@ -871,32 +871,16 @@ class VendraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * Sample workspaces are intentionally disabled in production.
+     * All business records must be entered or imported by the device owner.
+     */
     fun launchSampleWorkspace() {
-        viewModelScope.launch {
-            _ui.update { it.copy(isBusy = true, errorMessage = null) }
-            repo.createDemoAccountAndWorkspace().fold(
-                onSuccess = { (acc, ws) ->
-                    sessionStore.activeAccountId = acc.id
-                    sessionStore.activeWorkspaceId = ws.id
-                    sessionStore.authProvider = AuthProviderType.LOCAL_DEMO.wireValue
-                    sessionStore.isEmailVerified = false
-                    activeAccountId.value = acc.id
-                    activeWorkspaceId.value = ws.id
-                    _ui.update {
-                        it.copy(
-                            isBusy = false,
-                            hasExistingAccount = true,
-                            activeAccount = acc,
-                            activeWorkspace = ws,
-                            authSessionLabel = "Sample workspace (demo data)",
-                            currentTab = MainTab.HOME,
-                            statusMessage = "Opened sample Harare retail workspace."
-                        )
-                    }
-                },
-                onFailure = { e ->
-                    _ui.update { it.copy(isBusy = false, errorMessage = e.message) }
-                }
+        _ui.update {
+            it.copy(
+                isBusy = false,
+                errorMessage = "Sample workspaces are unavailable. Create your own business to start with a clean workspace.",
+                statusMessage = null,
             )
         }
     }
